@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -14,26 +14,22 @@ interface Props {
 
 /**
  * Slides up from the bottom with a soft, slow ease. Drag the grabber down (or tap the scrim)
- * to dismiss. Stays mounted just long enough to play the exit animation.
+ * to dismiss. It remains mounted offscreen so the exit animation can finish smoothly.
  */
 export function BottomSheet({ visible, onClose, accessibilityLabel, children }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const [mounted, setMounted] = useState(visible);
   const progress = useSharedValue(0);
   const drag = useSharedValue(0);
   const sheetHeight = useSharedValue(windowHeight);
 
   useEffect(() => {
     if (visible) {
-      setMounted(true);
       drag.value = 0;
       progress.value = withTiming(1, { duration: motion.slow, easing: motion.easeOut });
       return;
     }
     progress.value = withTiming(0, { duration: motion.base, easing: motion.easeInOut });
-    const timer = setTimeout(() => setMounted(false), motion.base + 40);
-    return () => clearTimeout(timer);
   }, [visible, progress, drag]);
 
   useEffect(() => {
@@ -48,12 +44,15 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
   const pan = Gesture.Pan()
     .runOnJS(true)
     .onUpdate((e) => {
+      // Reanimated shared values are intentionally mutable from gesture callbacks.
+      // eslint-disable-next-line react-hooks/immutability
       drag.value = Math.max(0, e.translationY);
     })
     .onEnd((e) => {
       if (e.translationY > 120 || e.velocityY > 900) {
         onClose();
       } else {
+        // eslint-disable-next-line react-hooks/immutability
         drag.value = withTiming(0, { duration: motion.base, easing: motion.easeOut });
       }
     });
@@ -63,10 +62,13 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
     transform: [{ translateY: (1 - progress.value) * sheetHeight.value + drag.value }],
   }));
 
-  if (!mounted) return null;
-
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View
+      style={styles.overlay}
+      pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+    >
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
         <Pressable
           style={StyleSheet.absoluteFill}
@@ -95,7 +97,7 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 50, justifyContent: 'flex-end' },
+  overlay: { ...StyleSheet.absoluteFill, zIndex: 50, justifyContent: 'flex-end' },
   scrim: { backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.white,

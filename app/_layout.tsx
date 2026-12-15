@@ -1,19 +1,4 @@
-if (typeof document !== 'undefined' && String(console.error).indexOf('gvSvgOrigin') < 0) {
-  var __gvConsoleError = console.error;
-  console.error = function gvSvgOrigin() {
-    var __gvMsg = Array.prototype.join.call(arguments, ' ');
-    if (__gvMsg.indexOf('Invalid DOM property') >= 0 && __gvMsg.indexOf('transform-origin') >= 0) return;
-    return __gvConsoleError.apply(console, Array.prototype.slice.call(arguments));
-  };
-}
-
-if (typeof document !== 'undefined' && !document.getElementById('genvibe-inspector')) {
-  var __gvInspector = document.createElement('script');
-  __gvInspector.id = 'genvibe-inspector';
-  __gvInspector.src = 'https://genvibe.pro/inspector-script.js?v=e2b-load1';
-  document.head.appendChild(__gvInspector);
-}
-
+import '../global.css';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';

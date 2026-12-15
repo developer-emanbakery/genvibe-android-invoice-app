@@ -38,7 +38,7 @@ export function QuickActionGrid() {
   const { dispatch } = useInvoicing();
 
   return (
-    <View style={styles.grid}>
+    <View className="flex-row flex-wrap" style={styles.grid}>
       {ACTIONS.map(({ label, Icon, href, pick }) => (
         <PressableScale
           key={label}
@@ -64,7 +64,7 @@ export function QuickActionGrid() {
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.lg },
+  grid: { rowGap: spacing.lg },
   item: { width: '25%', alignItems: 'center', minHeight: 96 },
   circle: {
     width: 64,

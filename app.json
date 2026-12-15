@@ -11,6 +11,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.emanbakeries.eman",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ECF2ED"
@@ -38,6 +39,17 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "0992c3c3-1b7a-4a9d-8ee0-19c9636a9cb1"
+      }
+    },
+    "owner": "eman-bakery-2"
   }
 }

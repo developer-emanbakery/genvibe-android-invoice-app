@@ -22,10 +22,12 @@ export function PressableScale({ style, scaleTo = 0.97, haptic = false, onPressI
       disabled={disabled}
       style={[style, animated, disabled ? { opacity: 0.4 } : null]}
       onPressIn={(e: GestureResponderEvent) => {
+        // eslint-disable-next-line react-hooks/immutability
         scale.value = withTiming(scaleTo, { duration: motion.fast, easing: motion.easeOut });
         onPressIn?.(e);
       }}
       onPressOut={(e: GestureResponderEvent) => {
+        // eslint-disable-next-line react-hooks/immutability
         scale.value = withTiming(1, { duration: motion.base, easing: motion.easeOut });
         onPressOut?.(e);
       }}
