@@ -6,9 +6,10 @@ import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/t
 import { CUSTOMERS } from '@/data/mock';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useInvoicing } from '@/features/invoicing/store';
+import type { Customer } from '@/features/invoicing/types';
 import { formatSar, initials } from '@/lib/format';
 
-export function CustomerList() {
+export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => void }) {
   const router = useRouter();
   const { dispatch } = useInvoicing();
   const [query, setQuery] = useState('');
@@ -47,6 +48,10 @@ export function CustomerList() {
             style={[styles.row, index > 0 && styles.rowDivider]}
             onPress={() => {
               dispatch({ type: 'selectCustomer', id: customer.id });
+              if (onSelect) {
+                onSelect(customer);
+                return;
+              }
               router.push({ pathname: '/customer/[id]', params: { id: customer.id } });
             }}
           >

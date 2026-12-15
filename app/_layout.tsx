@@ -32,6 +32,7 @@ import {
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
 import { colors } from '@/constants/theme';
 import { InvoicingProvider } from '@/features/invoicing/store';
+import { ToastProvider } from '@/components/ui/toast';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -58,9 +59,13 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <View style={styles.frame}>
           <InvoicingProvider>
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.white } }}>
-              <Stack.Screen name="+not-found" />
-            </Stack>
+            <ToastProvider>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.white } }}>
+                <Stack.Screen name="processing" options={{ gestureEnabled: false }} />
+                <Stack.Screen name="result" options={{ gestureEnabled: false }} />
+                <Stack.Screen name="+not-found" />
+              </Stack>
+            </ToastProvider>
           </InvoicingProvider>
         </View>
       </SafeAreaProvider>

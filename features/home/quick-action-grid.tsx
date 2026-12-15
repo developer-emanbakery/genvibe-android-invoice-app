@@ -29,7 +29,7 @@ const ACTIONS: ActionDef[] = [
   { label: 'Invoices', Icon: ReceiptText, href: '/invoices' },
   { label: 'My cash', Icon: Wallet, href: '/cash' },
   { label: 'Printer', Icon: Printer, href: '/printer' },
-  { label: 'Price list', Icon: Tags, href: '/products' },
+  { label: 'Price list', Icon: Tags, href: { pathname: '/products', params: { mode: 'list' } } },
   { label: 'Profile', Icon: UserRound, href: '/profile' },
 ];
 

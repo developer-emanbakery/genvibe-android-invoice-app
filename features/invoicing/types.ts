@@ -47,6 +47,29 @@ export interface CashTotals {
   bank: number;
 }
 
+export type RunKind = 'invoice' | 'payment';
+export type RunOutcome = 'ok' | 'zatca' | 'pay' | 'off';
+
+/** One create-invoice / record-payment attempt, shared by the processing and result screens. */
+export interface RunSession {
+  kind: RunKind;
+  reference: string;
+  customerId: string;
+  total: number;
+  /** Invoice: was it paid in cash now. Payment: always true. */
+  paid: boolean;
+  outcome: RunOutcome | null;
+  /** True when opened from history (no processing, no payment row). */
+  archived: boolean;
+}
+
+export interface PaymentDraft {
+  amount: number;
+  type: PaymentType;
+  bank: number;
+  reference: string;
+}
+
 export type AllocationStatus = 'settled' | 'partial' | 'none';
 
 export interface Allocation {

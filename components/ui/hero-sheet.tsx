@@ -23,6 +23,10 @@ interface Props {
   overlay?: ReactNode;
   /** Leaves room for the floating tab bar. */
   withTabBar?: boolean;
+  /** Extra bottom room (e.g. for a sticky footer bar) when there is no tab bar. */
+  extraBottom?: number;
+  /** Hides the demo pill + avatar (sign-in screen). */
+  hideProfile?: boolean;
 }
 
 export function HeroSheet({
@@ -37,6 +41,8 @@ export function HeroSheet({
   children,
   overlay,
   withTabBar = true,
+  extraBottom,
+  hideProfile = false,
 }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -50,6 +56,7 @@ export function HeroSheet({
         style={styles.flex}
         contentContainerStyle={styles.grow}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         bounces={false}
         overScrollMode="never"
       >
@@ -86,9 +93,11 @@ export function HeroSheet({
               <View style={styles.demoPill}>
                 <Text style={styles.demoText}>DEMO</Text>
               </View>
-              <View style={styles.avatar} accessible accessibilityLabel={`Signed in as ${DEMO_USER.name}`}>
-                <Text style={styles.avatarText}>{DEMO_USER.initials}</Text>
-              </View>
+              {hideProfile ? null : (
+                <View style={styles.avatar} accessible accessibilityLabel={`Signed in as ${DEMO_USER.name}`}>
+                  <Text style={styles.avatarText}>{DEMO_USER.initials}</Text>
+                </View>
+              )}
             </View>
           </View>
 
@@ -111,7 +120,7 @@ export function HeroSheet({
             shadows.sheet,
             {
               minHeight: Math.max(windowHeight - totalHero + radii.sheet, 320),
-              paddingBottom: (withTabBar ? 120 : spacing.xxxl) + insets.bottom,
+              paddingBottom: (withTabBar ? 120 : (extraBottom ?? spacing.xxxl)) + insets.bottom,
             },
           ]}
         >
