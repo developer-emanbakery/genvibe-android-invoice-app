@@ -1,16 +1,17 @@
-<!-- genvibe-memory covers:r1kXxOx6RZF00Dug -->
+<!-- genvibe-memory covers:5KM9zaR0tMf4N5GH -->
 ## What this app is
 - Eman: an Android business-app UI prototype based on the attached “Eman Invoicing – DEMO prototype 4.html”.
 
 ## Working (confirmed)
-—
+- Page `/` passed a crash check with no crash or failed backend request (check: crash check on `/`).
 
 ## Claimed, not yet confirmed
 - Agent says the prototype has a full-photo hero, bold white headline, floating white sheet with rounded top corners, 8 thin-line quick actions, a promo card, and a bottom floating pill tab bar with a black active pill.
 - Agent says it is rebuilding the app as a monochrome editorial prototype and implemented invoicing types, mock data, formatting, calculations, keypad, store, haptics, UI components, home and tab screens, and customer, printer, and product screens.
-- Agent says it imported 43 repository files and 4 image/binary assets from `https://github.com/developer-emanbakery/genvibe-android-invoice-app.git`.
-- Agent says it ran `yarn install` and `yarn dev`; no preview verification result was provided.
-- Agent reports further changes to `components/ui/hero-sheet.tsx`, `features/invoicing/types.ts`, `features/invoicing/store.tsx`, `features/invoicing/run.ts`, `components/ui/toast.tsx`, `components/ui/button.tsx`, `components/ui/chip.tsx`, `components/ui/field.tsx`, `components/ui/footer-bar.tsx`, `components/ui/qr-code.tsx`, `features/invoicing/keypad-sheet.tsx`, `features/invoicing/period-chips.tsx`, `features/invoicing/receipt.tsx`, `features/home/customer-list.tsx`, `features/home/quick-action-grid.tsx`, `app/(tabs)/_layout.tsx`, `app/_layout.tsx`, `app/login.tsx`, `app/customers.tsx`, `app/customer/[id].tsx`, `app/products.tsx`, `app/review.tsx`, `app/processing.tsx`, `app/result.tsx`, `app/payment.tsx`, `app/printer.tsx`, `app/(tabs)/invoices.tsx`, `app/(tabs)/cash.tsx`, `app/(tabs)/profile.tsx`, and `components/ui/stub-screen.tsx`.
+- Agent says it imported 58 repository files and 4 image/binary assets from `https://github.com/developer-emanbakery/genvibe-android-invoice-app.git`.
+- Agent says it ran `yarn install` and `yarn dev`; the preview is not confirmed working.
+- Agent reports preview screenshots were all black despite page text being present; cause was not found and no fix was made.
+- Agent reports changes to `components/ui/hero-sheet.tsx`, `features/invoicing/types.ts`, `features/invoicing/store.tsx`, `features/invoicing/run.ts`, `components/ui/toast.tsx`, `components/ui/button.tsx`, `components/ui/chip.tsx`, `components/ui/field.tsx`, `components/ui/footer-bar.tsx`, `components/ui/qr-code.tsx`, `features/invoicing/keypad-sheet.tsx`, `features/invoicing/period-chips.tsx`, `features/invoicing/receipt.tsx`, `features/home/customer-list.tsx`, `features/home/quick-action-grid.tsx`, `app/(tabs)/_layout.tsx`, `app/_layout.tsx`, `app/login.tsx`, `app/customers.tsx`, `app/customer/[id].tsx`, `app/products.tsx`, `app/review.tsx`, `app/processing.tsx`, `app/result.tsx`, `app/payment.tsx`, `app/printer.tsx`, `app/(tabs)/invoices.tsx`, `app/(tabs)/cash.tsx`, `app/(tabs)/profile.tsx`, and `components/ui/stub-screen.tsx`.
 
 ## Open bugs
 —
