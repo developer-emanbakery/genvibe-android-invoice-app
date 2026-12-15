@@ -1,1 +1,1 @@
-# genvibe-android-invoice-app
+genvibe-expo-starter
