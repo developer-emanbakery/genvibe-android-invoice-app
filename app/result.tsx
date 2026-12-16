@@ -8,7 +8,9 @@ import { useToast } from '@/components/ui/toast';
 import { IMAGES } from '@/constants/images';
 import { colors, radii, spacing, tabular, type } from '@/constants/theme';
 import { CUSTOMERS } from '@/data/mock';
-import { useInvoicing } from '@/features/invoicing/store';
+import { hasUnsavedDraft, useInvoicing } from '@/features/invoicing/store';
+import { DRAFT_DISCARD_CONFIRMATION, useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { formatSar } from '@/lib/format';
 
 type Tone = 'success' | 'danger' | 'warning';
@@ -30,6 +32,8 @@ export default function ResultScreen() {
   const router = useRouter();
   const toast = useToast();
   const { state, dispatch } = useInvoicing();
+  const confirm = useConfirmDialog();
+  useDraftLeaveGuard();
   const run = state.run;
   if (!run) return <Redirect href="/" />;
 
@@ -52,15 +56,18 @@ export default function ResultScreen() {
         : 'Payment recorded';
   const eyebrow = offline ? 'No connection' : run.archived ? name : `${run.reference} · ${name}`;
 
-  const done = () => {
+  const done = async () => {
+    if (hasUnsavedDraft(state) && !(await confirm(DRAFT_DISCARD_CONFIRMATION))) return;
     if (run.archived) {
-      router.back();
+      dispatch({ type: 'resetDraft' });
+      requestAnimationFrame(() => router.back());
       return;
     }
-    dispatch({ type: 'resetCart' });
-    dispatch({ type: 'setPickMode', mode: null });
-    if (router.canDismiss()) router.dismissAll();
-    else router.replace('/');
+    dispatch({ type: 'resetDraft' });
+    requestAnimationFrame(() => {
+      if (router.canDismiss()) router.dismissAll();
+      else router.replace('/');
+    });
   };
 
   return (
@@ -88,7 +95,7 @@ export default function ResultScreen() {
               label="Try again"
               onPress={() => {
                 dispatch({ type: 'setOutcome', outcome: null });
-                router.replace('/processing');
+                router.push('/processing');
               }}
             />
             <Button label="Go back" variant="outline" onPress={() => router.back()} />

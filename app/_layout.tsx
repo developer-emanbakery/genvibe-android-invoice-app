@@ -17,6 +17,7 @@ import {
 } from '@expo-google-fonts/outfit';
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
 import { InvoicingProvider } from '@/features/invoicing/store';
+import { ConfirmDialogProvider } from '@/components/ui/confirm-dialog';
 import { ToastProvider } from '@/components/ui/toast';
 
 void SplashScreen.preventAutoHideAsync();
@@ -44,13 +45,15 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <View style={styles.frame}>
           <InvoicingProvider>
-            <ToastProvider>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.white } }}>
-                <Stack.Screen name="processing" options={{ gestureEnabled: false }} />
-                <Stack.Screen name="result" options={{ gestureEnabled: false }} />
-                <Stack.Screen name="+not-found" />
-              </Stack>
-            </ToastProvider>
+            <ConfirmDialogProvider>
+              <ToastProvider>
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.white } }}>
+                  <Stack.Screen name="processing" options={{ gestureEnabled: false }} />
+                  <Stack.Screen name="result" options={{ gestureEnabled: false }} />
+                  <Stack.Screen name="+not-found" />
+                </Stack>
+              </ToastProvider>
+            </ConfirmDialogProvider>
           </InvoicingProvider>
         </View>
       </SafeAreaProvider>

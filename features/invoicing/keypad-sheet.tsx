@@ -20,6 +20,7 @@ import type { Product } from './types';
 interface Props {
   visible: boolean;
   onClose: () => void;
+  onCancel?: () => void;
   /** First stage when opened: 'quantity' (then price) or 'amount'. */
   stage: KeypadStage;
   product?: Product;
@@ -40,7 +41,7 @@ function Cursor() {
 }
 
 /** The custom numeric keypad, presented as a bottom sheet. Logic lives in keypad.ts. */
-export function KeypadSheet({ visible, onClose, stage, product, onLine, onAmount }: Props) {
+export function KeypadSheet({ visible, onClose, onCancel, stage, product, onLine, onAmount }: Props) {
   const [ks, setKs] = useState<KeypadState>(() => initialKeypadState(stage));
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export function KeypadSheet({ visible, onClose, stage, product, onLine, onAmount
         <Keypad onKey={handleKey} decimalEnabled={canUseDecimal(ks.stage, product)} />
       </View>
       <View style={styles.actions}>
-        <Button label="Cancel" variant="outline" onPress={onClose} style={styles.actionButton} />
+        <Button label="Cancel" variant="outline" onPress={onCancel ?? onClose} style={styles.actionButton} />
         <Button label="OK" onPress={() => handleKey('ok')} style={styles.actionButton} />
       </View>
     </BottomSheet>

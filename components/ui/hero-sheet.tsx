@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { ImageBackground, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,13 +47,21 @@ export function HeroSheet({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
   const totalHero = heroHeight + insets.top;
   const titleStyle = size === 'lg' ? type.display : type.displayMd;
   const lightStyle = size === 'lg' ? type.displayLight : type.displayMdLight;
 
+  useFocusEffect(
+    useCallback(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, []),
+  );
+
   return (
     <View style={styles.root}>
       <ScrollView
+        ref={scrollRef}
         style={styles.flex}
         contentContainerStyle={styles.grow}
         showsVerticalScrollIndicator={false}

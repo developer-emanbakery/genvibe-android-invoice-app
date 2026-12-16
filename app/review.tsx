@@ -11,10 +11,12 @@ import { calcTotals } from '@/features/invoicing/calc';
 import { Receipt } from '@/features/invoicing/receipt';
 import { createSession } from '@/features/invoicing/run';
 import { useInvoicing } from '@/features/invoicing/store';
+import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 
 export default function ReviewScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
+  useDraftLeaveGuard();
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   if (!customer || state.cart.length === 0) return <Redirect href="/customers" />;
 

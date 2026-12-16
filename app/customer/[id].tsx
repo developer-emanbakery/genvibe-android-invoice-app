@@ -10,6 +10,7 @@ import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/t
 import { CUSTOMERS } from '@/data/mock';
 import { archivedSession } from '@/features/invoicing/run';
 import { useInvoicing } from '@/features/invoicing/store';
+import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 import { formatAmount, formatSar } from '@/lib/format';
 
 export default function CustomerProfileScreen() {
@@ -17,6 +18,7 @@ export default function CustomerProfileScreen() {
   const router = useRouter();
   const toast = useToast();
   const { state, dispatch } = useInvoicing();
+  useDraftLeaveGuard();
   const customer = CUSTOMERS.find((c) => c.id === id);
   if (!customer) return <Redirect href="/customers" />;
 
@@ -43,8 +45,7 @@ export default function CustomerProfileScreen() {
           label="New invoice"
           Icon={FilePlus2}
           onPress={() => {
-            dispatch({ type: 'selectCustomer', id: customer.id });
-            dispatch({ type: 'resetCart' });
+            dispatch({ type: 'beginDraft', kind: 'invoice', customerId: customer.id });
             router.push('/products');
           }}
         />
@@ -54,8 +55,7 @@ export default function CustomerProfileScreen() {
           variant="outline"
           disabled={customer.balance <= 0}
           onPress={() => {
-            dispatch({ type: 'selectCustomer', id: customer.id });
-            dispatch({ type: 'resetPayment' });
+            dispatch({ type: 'beginDraft', kind: 'payment', customerId: customer.id });
             router.push('/payment');
           }}
         />

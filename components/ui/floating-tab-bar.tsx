@@ -5,6 +5,9 @@ import { House, ReceiptText, UserRound, Wallet, type LucideIcon } from 'lucide-r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { colors, fonts, motion, radii, shadows, spacing } from '@/constants/theme';
+import { useConfirmDialog } from './confirm-dialog';
+import { hasUnsavedDraft, useInvoicing } from '@/features/invoicing/store';
+import { DRAFT_DISCARD_CONFIRMATION } from '@/features/invoicing/use-draft-leave-guard';
 import { PressableScale } from './pressable-scale';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -71,6 +74,8 @@ function TabItem({ label, Icon, focused, onPress }: ItemProps) {
 
 export function FloatingTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const invoicing = useInvoicing();
+  const confirm = useConfirmDialog();
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: Math.max(insets.bottom, spacing.md) }]}>
@@ -83,7 +88,16 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab }: B
 
           const onPress = () => {
             const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-            if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+            if (focused || event.defaultPrevented) return;
+            if (!hasUnsavedDraft(invoicing.state)) {
+              navigateToTab(route.key);
+              return;
+            }
+            void confirm(DRAFT_DISCARD_CONFIRMATION).then((discard) => {
+              if (!discard) return;
+              invoicing.dispatch({ type: 'resetDraft' });
+              requestAnimationFrame(() => navigateToTab(route.key));
+            });
           };
 
           return <TabItem key={route.key} label={label} Icon={Icon} focused={focused} onPress={onPress} />;

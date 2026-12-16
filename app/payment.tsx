@@ -14,11 +14,15 @@ import { allocateOldestFirst } from '@/features/invoicing/calc';
 import { KeypadSheet } from '@/features/invoicing/keypad-sheet';
 import { createSession } from '@/features/invoicing/run';
 import { useInvoicing } from '@/features/invoicing/store';
+import { DRAFT_DISCARD_CONFIRMATION, useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { formatAmount, formatSar } from '@/lib/format';
 
 export default function PaymentScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
+  const confirm = useConfirmDialog();
+  useDraftLeaveGuard();
   const [open, setOpen] = useState(false);
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   if (!customer) return <Redirect href="/customers" />;
@@ -54,6 +58,11 @@ export default function PaymentScreen() {
           <KeypadSheet
             visible={open}
             onClose={() => setOpen(false)}
+            onCancel={async () => {
+              if (!(await confirm(DRAFT_DISCARD_CONFIRMATION))) return;
+              dispatch({ type: 'resetDraft' });
+              requestAnimationFrame(() => (router.canGoBack() ? router.back() : router.replace('/')));
+            }}
             stage="amount"
             onLine={() => undefined}
             onAmount={(value) => {

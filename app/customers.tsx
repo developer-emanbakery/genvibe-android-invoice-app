@@ -6,6 +6,7 @@ import { IMAGES } from '@/constants/images';
 import { colors, spacing, type } from '@/constants/theme';
 import { CustomerList } from '@/features/home/customer-list';
 import { useInvoicing } from '@/features/invoicing/store';
+import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 import type { Customer } from '@/features/invoicing/types';
 
 export default function CustomersScreen() {
@@ -13,6 +14,7 @@ export default function CustomersScreen() {
   const toast = useToast();
   const { state, dispatch } = useInvoicing();
   const mode = state.pickMode;
+  useDraftLeaveGuard();
 
   const title = mode === 'invoice' ? 'Choose customer' : mode === 'payment' ? 'Who paid?' : 'Customers';
   const lead =
@@ -24,13 +26,11 @@ export default function CustomersScreen() {
 
   const onSelect = (customer: Customer) => {
     if (mode === 'invoice') {
-      dispatch({ type: 'resetCart' });
-      dispatch({ type: 'setPickMode', mode: null });
+      dispatch({ type: 'beginDraft', kind: 'invoice', customerId: customer.id });
       router.push('/products');
     } else if (mode === 'payment') {
       if (customer.balance > 0) {
-        dispatch({ type: 'resetPayment' });
-        dispatch({ type: 'setPickMode', mode: null });
+        dispatch({ type: 'beginDraft', kind: 'payment', customerId: customer.id });
         router.push('/payment');
       } else {
         toast('This customer owes nothing.');
@@ -48,7 +48,6 @@ export default function CustomersScreen() {
       title={title}
       withTabBar={false}
       onBack={() => {
-        dispatch({ type: 'setPickMode', mode: null });
         if (router.canGoBack()) router.back();
         else router.replace('/');
       }}

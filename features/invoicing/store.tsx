@@ -9,6 +9,7 @@ interface State {
   signedIn: boolean;
   customerId: string | null;
   pickMode: PickMode;
+  draftKind: PickMode;
   cart: CartLine[];
   paid: boolean | null;
   payment: PaymentDraft;
@@ -22,11 +23,11 @@ type Action =
   | { type: 'signOut' }
   | { type: 'selectCustomer'; id: string }
   | { type: 'setPickMode'; mode: PickMode }
+  | { type: 'beginDraft'; kind: Exclude<PickMode, null>; customerId: string }
   | { type: 'addLine'; line: CartLine }
-  | { type: 'resetCart' }
+  | { type: 'resetDraft' }
   | { type: 'setPaid'; paid: boolean | null }
   | { type: 'setPayment'; patch: Partial<PaymentDraft> }
-  | { type: 'resetPayment' }
   | { type: 'startRun'; session: RunSession }
   | { type: 'setOutcome'; outcome: RunOutcome | null }
   | { type: 'setScenario'; scenario: DemoScenario }
@@ -34,10 +35,23 @@ type Action =
 
 const emptyPayment: PaymentDraft = { amount: 0, type: 'cash', bank: 0, reference: '' };
 
+function emptyDraft() {
+  return {
+    customerId: null,
+    pickMode: null,
+    draftKind: null,
+    cart: [],
+    paid: null,
+    payment: emptyPayment,
+    run: null,
+  };
+}
+
 const initialState: State = {
   signedIn: false,
   customerId: null,
   pickMode: null,
+  draftKind: null,
   cart: [],
   paid: null,
   payment: emptyPayment,
@@ -55,17 +69,24 @@ function reducer(state: State, action: Action): State {
     case 'selectCustomer':
       return { ...state, customerId: action.id };
     case 'setPickMode':
-      return { ...state, pickMode: action.mode };
+      return action.mode
+        ? { ...state, ...emptyDraft(), pickMode: action.mode, draftKind: action.mode }
+        : { ...state, pickMode: null };
+    case 'beginDraft':
+      return {
+        ...state,
+        ...emptyDraft(),
+        customerId: action.customerId,
+        draftKind: action.kind,
+      };
     case 'addLine':
       return { ...state, cart: [...state.cart, action.line] };
-    case 'resetCart':
-      return { ...state, cart: [], paid: null };
+    case 'resetDraft':
+      return { ...state, ...emptyDraft() };
     case 'setPaid':
       return { ...state, paid: action.paid };
     case 'setPayment':
       return { ...state, payment: { ...state.payment, ...action.patch } };
-    case 'resetPayment':
-      return { ...state, payment: emptyPayment };
     case 'startRun':
       return { ...state, run: action.session };
     case 'setOutcome':
@@ -94,4 +115,16 @@ export function useInvoicing(): InvoicingContextValue {
   const ctx = useContext(InvoicingContext);
   if (!ctx) throw new Error('useInvoicing must be used inside InvoicingProvider');
   return ctx;
+}
+
+export function hasUnsavedDraft(state: State): boolean {
+  if (state.run && !state.run.archived && state.run.outcome === 'ok') return false;
+  return (
+    state.pickMode !== null ||
+    state.draftKind !== null ||
+    state.cart.length > 0 ||
+    state.paid !== null ||
+    state.payment.amount > 0 ||
+    state.payment.reference.trim().length > 0
+  );
 }

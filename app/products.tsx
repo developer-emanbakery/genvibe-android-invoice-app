@@ -12,16 +12,20 @@ import { CUSTOMERS, PRODUCTS } from '@/data/mock';
 import { calcTotals } from '@/features/invoicing/calc';
 import { KeypadSheet } from '@/features/invoicing/keypad-sheet';
 import { useInvoicing } from '@/features/invoicing/store';
+import { DRAFT_DISCARD_CONFIRMATION, useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { formatAmount, formatSar } from '@/lib/format';
 
 export default function ProductsScreen() {
   const router = useRouter();
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const { state, dispatch } = useInvoicing();
+  const confirm = useConfirmDialog();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
   const readOnly = mode === 'list';
+  useDraftLeaveGuard(!readOnly);
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   const product = PRODUCTS.find((p) => p.id === activeId);
   const { subtotal } = calcTotals(state.cart);
@@ -59,6 +63,11 @@ export default function ProductsScreen() {
             <KeypadSheet
               visible={open}
               onClose={() => setOpen(false)}
+              onCancel={async () => {
+                if (!(await confirm(DRAFT_DISCARD_CONFIRMATION))) return;
+                dispatch({ type: 'resetDraft' });
+                requestAnimationFrame(back);
+              }}
               stage="quantity"
               product={product}
               onLine={(quantity, price) => {

@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LogOut, Printer } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Chip, ChipRow } from '@/components/ui/chip';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
@@ -21,6 +22,7 @@ const SCENARIOS: { id: DemoScenario; label: string }[] = [
 export default function ProfileScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
+  const confirm = useConfirmDialog();
 
   return (
     <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" eyebrow={DEMO_USER.email} title="Profile">
@@ -57,7 +59,22 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.gap}>
-        <Button label="Sign out" Icon={LogOut} variant="danger" onPress={() => dispatch({ type: 'signOut' })} />
+        <Button
+          label="Sign out"
+          Icon={LogOut}
+          variant="danger"
+          onPress={async () => {
+            const confirmed = await confirm({
+              title: 'Log out?',
+              message: 'Are you sure you want to log out of your account?',
+              cancelLabel: 'Cancel',
+              confirmLabel: 'Log Out',
+            });
+            if (!confirmed) return;
+            dispatch({ type: 'signOut' });
+            router.replace('/login');
+          }}
+        />
       </View>
     </HeroSheet>
   );
