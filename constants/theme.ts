@@ -91,7 +91,7 @@ export const shadows = {
 
 /** Soft, slow, damped — no spring bounce. */
 export const motion = {
-  fast: 160,
+  fast: 140,
   base: 300,
   slow: 440,
   easeOut: Easing.out(Easing.cubic),

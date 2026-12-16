@@ -16,7 +16,7 @@ export default function CashScreen() {
       image={IMAGES.hero}
       heroHeight={220}
       size="md"
-      eyebrow={period === 'yesterday' ? 'Yesterday' : period === 'custom' ? 'Selected date' : 'Today'}
+      eyebrow={period === 'all' ? 'All available' : period === 'yesterday' ? 'Yesterday' : 'Today'}
       title="My cash"
       titleLight={formatSar(cash + bank)}
     >

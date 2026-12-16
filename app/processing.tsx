@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { Check } from 'lucide-react-native';
 import Animated, {
@@ -14,7 +14,9 @@ import Animated, {
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, motion, radii, spacing, type } from '@/constants/theme';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { buildSteps, failureAt } from '@/features/invoicing/run';
+import { DRAFT_DISCARD_CONFIRMATION } from '@/features/invoicing/use-draft-leave-guard';
 import { useInvoicing } from '@/features/invoicing/store';
 
 const STEP_MS = 900;
@@ -34,18 +36,17 @@ function Spinner() {
 export default function ProcessingScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
+  const confirm = useConfirmDialog();
   const run = state.run;
+  const confirming = useRef(false);
   const [step, setStep] = useState(0);
 
-  const steps = useMemo(
-    () => (run ? buildSteps(run.kind, state.scenario, run.paid) : []),
-    [run?.kind, run?.paid, state.scenario], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const steps = useMemo(() => (run ? buildSteps(run.kind, run.scenario, run.paid) : []), [run]);
 
   useEffect(() => {
-    if (!run || run.archived) return;
+    if (!run || run.archived || run.outcome !== null) return;
     const timer = setTimeout(() => {
-      const failure = failureAt(run.kind, state.scenario, run.paid, step);
+      const failure = failureAt(run.kind, run.scenario, run.paid, step);
       if (failure) {
         dispatch({ type: 'setOutcome', outcome: failure });
         router.replace('/result');
@@ -57,7 +58,26 @@ export default function ProcessingScreen() {
       }
     }, STEP_MS);
     return () => clearTimeout(timer);
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dispatch, router, run, step, steps]);
+
+  useEffect(() => {
+    if (!run) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (confirming.current) return true;
+      confirming.current = true;
+      void confirm(DRAFT_DISCARD_CONFIRMATION).then((discard) => {
+        confirming.current = false;
+        if (!discard) return;
+        dispatch({ type: 'resetDraft' });
+        requestAnimationFrame(() => {
+          if (router.canDismiss()) router.dismissAll();
+          else router.replace('/');
+        });
+      });
+      return true;
+    });
+    return () => subscription.remove();
+  }, [confirm, dispatch, router, run]);
 
   if (!run) return <Redirect href="/" />;
 

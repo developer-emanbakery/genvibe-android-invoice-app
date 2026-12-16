@@ -6,7 +6,7 @@ import { formatWhole } from '@/lib/format';
 
 export function HeroStats() {
   const stats = [
-    { value: String(INVOICE_HISTORY.length), label: 'Invoices today' },
+    { value: String(INVOICE_HISTORY.filter((invoice) => invoice.period === 'today').length), label: 'Invoices today' },
     { value: formatWhole(CASH_BY_PERIOD.today.cash), label: 'Cash in hand, SAR' },
     { value: formatWhole(totalOwed(CUSTOMERS)), label: 'Owed to you, SAR' },
   ];

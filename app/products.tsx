@@ -29,6 +29,7 @@ export default function ProductsScreen() {
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   const product = PRODUCTS.find((p) => p.id === activeId);
   const { subtotal } = calcTotals(state.cart);
+  const canFinish = state.cart.length > 0 && Number.isFinite(subtotal) && subtotal > 0;
 
   if (!readOnly && !customer) return <Redirect href="/customers" />;
 
@@ -36,11 +37,17 @@ export default function ProductsScreen() {
 
   const footer = readOnly ? null : (
     <FooterBar>
-      <FooterRow left={`${state.cart.length} item(s)`} right={formatSar(subtotal)} />
+      <FooterRow
+        left={`${state.cart.length} item(s)`}
+        right={Number.isFinite(subtotal) ? formatSar(subtotal) : 'Invalid total'}
+      />
+      {state.cart.length > 0 && !canFinish ? (
+        <Text style={styles.validation}>The invoice total must be a valid amount above zero.</Text>
+      ) : null}
       <Button
         label="Finish and continue"
         variant="light"
-        disabled={state.cart.length === 0}
+        disabled={!canFinish}
         onPress={() => router.push('/review')}
       />
     </FooterBar>
@@ -85,48 +92,52 @@ export default function ProductsScreen() {
         {readOnly ? 'The highest price a rep may charge per unit.' : 'Tap a product to enter quantity and price.'}
       </Text>
 
-      {PRODUCTS.map((p, i) => {
-        const count = state.cart.filter((l) => l.productId === p.id).length;
-        const content = (
-          <>
-            <View style={styles.icon}>
-              <ShoppingBag size={20} color={colors.ink} strokeWidth={1.4} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.name}>{p.name}</Text>
-              <Text style={[styles.caption, tabular]}>Max SAR {formatAmount(p.maxPrice)}</Text>
-            </View>
-            {readOnly ? null : count > 0 ? (
-              <View style={styles.added}>
-                <Text style={styles.addedText}>{count} added</Text>
+      {PRODUCTS.length === 0 ? (
+        <Text style={styles.empty}>No products are available yet.</Text>
+      ) : (
+        PRODUCTS.map((p, i) => {
+          const count = state.cart.filter((l) => l.productId === p.id).length;
+          const content = (
+            <>
+              <View style={styles.icon}>
+                <ShoppingBag size={20} color={colors.ink} strokeWidth={1.4} />
               </View>
-            ) : (
-              <View style={styles.plus}>
-                <Plus size={18} color={colors.ink} strokeWidth={1.5} />
+              <View style={styles.flex}>
+                <Text style={styles.name}>{p.name}</Text>
+                <Text style={[styles.caption, tabular]}>Max SAR {formatAmount(p.maxPrice)}</Text>
               </View>
-            )}
-          </>
-        );
-        return readOnly ? (
-          <View key={p.id} style={[styles.row, i > 0 && styles.divider]}>
-            {content}
-          </View>
-        ) : (
-          <PressableScale
-            key={p.id}
-            scaleTo={0.985}
-            accessibilityRole="button"
-            accessibilityLabel={`${p.name}, maximum price ${formatAmount(p.maxPrice)} riyals`}
-            style={[styles.row, i > 0 && styles.divider]}
-            onPress={() => {
-              setActiveId(p.id);
-              setOpen(true);
-            }}
-          >
-            {content}
-          </PressableScale>
-        );
-      })}
+              {readOnly ? null : count > 0 ? (
+                <View style={styles.added}>
+                  <Text style={styles.addedText}>{count} added</Text>
+                </View>
+              ) : (
+                <View style={styles.plus}>
+                  <Plus size={18} color={colors.ink} strokeWidth={1.5} />
+                </View>
+              )}
+            </>
+          );
+          return readOnly ? (
+            <View key={p.id} style={[styles.row, i > 0 && styles.divider]}>
+              {content}
+            </View>
+          ) : (
+            <PressableScale
+              key={p.id}
+              scaleTo={0.985}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.name}, maximum price ${formatAmount(p.maxPrice)} riyals`}
+              style={[styles.row, i > 0 && styles.divider]}
+              onPress={() => {
+                setActiveId(p.id);
+                setOpen(true);
+              }}
+            >
+              {content}
+            </PressableScale>
+          );
+        })
+      )}
 
       {!readOnly && state.cart.length > 0 ? (
         <View style={styles.cart}>
@@ -150,6 +161,8 @@ export default function ProductsScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   lead: { ...type.body, color: colors.muted, marginBottom: spacing.md },
+  empty: { ...type.body, color: colors.muted, marginTop: spacing.xl },
+  validation: { ...type.caption, color: colors.danger },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72, paddingVertical: spacing.sm },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   icon: { width: HIT + 4, height: HIT + 4, borderRadius: (HIT + 4) / 2, backgroundColor: colors.mist, alignItems: 'center', justifyContent: 'center' },

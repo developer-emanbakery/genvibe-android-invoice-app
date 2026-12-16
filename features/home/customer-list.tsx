@@ -14,10 +14,11 @@ export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => 
   const { dispatch } = useInvoicing();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
+  const searchTerm = query.trim();
 
   const results = useMemo(
-    () => CUSTOMERS.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())),
-    [query],
+    () => CUSTOMERS.filter((c) => c.name.toLowerCase().includes(searchTerm.toLowerCase())),
+    [searchTerm],
   );
 
   return (
@@ -36,8 +37,20 @@ export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => 
         />
       </View>
 
-      {results.length === 0 ? (
-        <Text style={styles.empty}>No customers match “{query}”.</Text>
+      {CUSTOMERS.length === 0 ? (
+        <Text style={styles.empty}>No customers are available yet.</Text>
+      ) : results.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Text style={styles.empty}>No customers match “{searchTerm}”.</Text>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Clear customer search"
+            onPress={() => setQuery('')}
+            style={styles.clearSearch}
+          >
+            <Text style={styles.clearSearchText}>Clear search</Text>
+          </PressableScale>
+        </View>
       ) : (
         results.map((customer, index) => (
           <PressableScale
@@ -96,6 +109,9 @@ const styles = StyleSheet.create({
   searchFocused: { borderColor: colors.ink, backgroundColor: colors.white },
   input: { flex: 1, height: 52, fontFamily: fonts.regular, fontSize: 16, color: colors.ink, outlineWidth: 0 },
   empty: { ...type.body, color: colors.muted, paddingVertical: spacing.xl },
+  emptyState: { alignItems: 'flex-start' },
+  clearSearch: { minHeight: HIT, justifyContent: 'center', paddingHorizontal: spacing.md },
+  clearSearchText: { ...type.bodyMedium, color: colors.ink, textDecorationLine: 'underline' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 76, paddingVertical: spacing.md },
   rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   avatar: {

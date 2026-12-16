@@ -1,9 +1,15 @@
 import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { House, ReceiptText, UserRound, Wallet, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { colors, fonts, motion, radii, shadows, spacing } from '@/constants/theme';
 import { useConfirmDialog } from './confirm-dialog';
 import { hasUnsavedDraft, useInvoicing } from '@/features/invoicing/store';
@@ -25,24 +31,29 @@ interface ItemProps {
   label: string;
   Icon: LucideIcon;
   focused: boolean;
+  activeWidth: number;
   onPress: () => void;
 }
 
-function TabItem({ label, Icon, focused, onPress }: ItemProps) {
+function TabItem({ label, Icon, focused, activeWidth, onPress }: ItemProps) {
   const progress = useSharedValue(focused ? 1 : 0);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    progress.value = withTiming(focused ? 1 : 0, { duration: motion.base + 60, easing: motion.easeOut });
-  }, [focused, progress]);
+    progress.set(
+      reducedMotion ? (focused ? 1 : 0) : withTiming(focused ? 1 : 0, { duration: motion.base + 60, easing: motion.easeOut }),
+    );
+  }, [focused, progress, reducedMotion]);
 
   const widthStyle = useAnimatedStyle(() => ({
-    width: interpolate(progress.value, [0, 1], [INACTIVE_W, ACTIVE_W]),
+    width: interpolate(progress.get(), [0, 1], [INACTIVE_W, activeWidth]),
   }));
-  const pillStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const inactiveIcon = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
+  const pillStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const inactiveIcon = useAnimatedStyle(() => ({ opacity: 1 - progress.get() }));
+  const activeIcon = useAnimatedStyle(() => ({ opacity: progress.get() }));
   const labelStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.5, 1], [0, 0, 1]),
-    transform: [{ translateX: interpolate(progress.value, [0, 1], [-6, 0]) }],
+    opacity: interpolate(progress.get(), [0, 0.5, 1], [0, 0, 1]),
+    transform: [{ translateX: interpolate(progress.get(), [0, 1], [-6, 0]) }],
   }));
 
   return (
@@ -60,7 +71,7 @@ function TabItem({ label, Icon, focused, onPress }: ItemProps) {
           <Animated.View style={[StyleSheet.absoluteFill, styles.center, inactiveIcon]}>
             <Icon size={22} color={colors.slate} strokeWidth={1.5} />
           </Animated.View>
-          <Animated.View style={[StyleSheet.absoluteFill, styles.center, pillStyle]}>
+          <Animated.View style={[StyleSheet.absoluteFill, styles.center, activeIcon]}>
             <Icon size={22} color={colors.white} strokeWidth={1.5} />
           </Animated.View>
         </View>
@@ -74,6 +85,11 @@ function TabItem({ label, Icon, focused, onPress }: ItemProps) {
 
 export function FloatingTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const activeWidth = Math.min(
+    ACTIVE_W,
+    Math.max(INACTIVE_W, width - spacing.xl * 2 - spacing.sm * 2 - INACTIVE_W * 3),
+  );
   const invoicing = useInvoicing();
   const confirm = useConfirmDialog();
 
@@ -100,7 +116,16 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab }: B
             });
           };
 
-          return <TabItem key={route.key} label={label} Icon={Icon} focused={focused} onPress={onPress} />;
+          return (
+            <TabItem
+              key={route.key}
+              label={label}
+              Icon={Icon}
+              focused={focused}
+              activeWidth={activeWidth}
+              onPress={onPress}
+            />
+          );
         })}
       </View>
     </View>

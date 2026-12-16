@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { Button } from '@/components/ui/button';
@@ -17,10 +18,14 @@ export default function ReviewScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
   useDraftLeaveGuard();
+  const [submitting, setSubmitting] = useState(false);
+  const submissionStarted = useRef(false);
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   if (!customer || state.cart.length === 0) return <Redirect href="/customers" />;
 
   const totals = calcTotals(state.cart);
+  const canCreate = Number.isFinite(totals.total) && totals.total > 0;
+  const isSubmitting = submitting && state.run?.outcome !== 'off';
 
   return (
     <HeroSheet
@@ -35,18 +40,28 @@ export default function ReviewScreen() {
       overlay={
         <FooterBar>
           <Button
-            label="Create invoice"
+            label={isSubmitting ? 'Creating invoice...' : 'Create invoice'}
             variant="light"
-            disabled={state.paid === null}
+            disabled={state.paid === null || !canCreate || isSubmitting}
             onPress={() => {
-              dispatch({ type: 'startRun', session: createSession('invoice', customer.id, totals.total, state.paid === true) });
+              if (submissionStarted.current && state.run?.outcome !== 'off') return;
+              submissionStarted.current = true;
+              setSubmitting(true);
+              dispatch({
+                type: 'startRun',
+                session: createSession('invoice', customer.id, totals.total, state.paid === true, state.scenario),
+              });
               router.push('/processing');
             }}
           />
         </FooterBar>
       }
     >
-      <Receipt customer={customer.name} lines={state.cart} totals={totals} />
+      {canCreate ? (
+        <Receipt customer={customer.name} lines={state.cart} totals={totals} />
+      ) : (
+        <Text style={styles.invalid}>This invoice has an invalid total. Return to products and correct the amounts.</Text>
+      )}
       <Text style={styles.note}>Preview only. Final totals and VAT come from Odoo.</Text>
 
       <Text style={styles.question}>Did the customer pay now?</Text>
@@ -60,6 +75,7 @@ export default function ReviewScreen() {
 }
 
 const styles = StyleSheet.create({
+  invalid: { ...type.body, color: colors.danger },
   note: { ...type.caption, color: colors.slate, marginTop: spacing.md, marginBottom: spacing.xxl },
   question: { ...type.title, color: colors.ink, marginBottom: spacing.md },
   spacer: { height: spacing.sm },

@@ -37,6 +37,7 @@ export interface InvoiceHistoryItem {
   number: string;
   customerId: string;
   customerName: string;
+  period: 'today' | 'yesterday';
   time: string;
   total: number;
   status: 'Cleared' | 'Pending';
@@ -56,6 +57,7 @@ export interface RunSession {
   reference: string;
   customerId: string;
   total: number;
+  scenario: DemoScenario;
   /** Invoice: was it paid in cash now. Payment: always true. */
   paid: boolean;
   outcome: RunOutcome | null;

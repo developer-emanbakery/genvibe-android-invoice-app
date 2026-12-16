@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import Animated, { FadeInDown, FadeOut, ReduceMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, motion, radii, shadows, spacing, type } from '@/constants/theme';
 
 type Show = (message: string) => void;
@@ -9,6 +10,7 @@ const ToastContext = createContext<Show>(() => undefined);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const insets = useSafeAreaInsets();
 
   const show = useCallback<Show>((text) => {
     if (timer.current) clearTimeout(timer.current);
@@ -33,7 +35,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           exiting={FadeOut.duration(motion.fast)}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
-          style={[styles.toast, shadows.float]}
+          style={[styles.toast, shadows.float, { bottom: Math.max(insets.bottom, spacing.md) + 72 }]}
         >
           <Text style={styles.text}>{toast.text}</Text>
         </Animated.View>
@@ -51,7 +53,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.xl,
     right: spacing.xl,
-    bottom: 112,
     zIndex: 90,
     minHeight: 48,
     paddingHorizontal: spacing.xl,

@@ -29,6 +29,7 @@ type Action =
   | { type: 'setPaid'; paid: boolean | null }
   | { type: 'setPayment'; patch: Partial<PaymentDraft> }
   | { type: 'startRun'; session: RunSession }
+  | { type: 'retryRun' }
   | { type: 'setOutcome'; outcome: RunOutcome | null }
   | { type: 'setScenario'; scenario: DemoScenario }
   | { type: 'setPaperWidth'; width: PaperWidth };
@@ -88,7 +89,9 @@ function reducer(state: State, action: Action): State {
     case 'setPayment':
       return { ...state, payment: { ...state.payment, ...action.patch } };
     case 'startRun':
-      return { ...state, run: action.session };
+      return { ...state, run: action.session, scenario: 'ok' };
+    case 'retryRun':
+      return state.run ? { ...state, run: { ...state.run, scenario: 'ok', outcome: null } } : state;
     case 'setOutcome':
       return state.run ? { ...state, run: { ...state.run, outcome: action.outcome } } : state;
     case 'setScenario':

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { Button } from '@/components/ui/button';
@@ -24,13 +24,16 @@ export default function PaymentScreen() {
   const confirm = useConfirmDialog();
   useDraftLeaveGuard();
   const [open, setOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submissionStarted = useRef(false);
   const customer = CUSTOMERS.find((c) => c.id === state.customerId);
   if (!customer) return <Redirect href="/customers" />;
 
   const { amount, type: payType, bank, reference } = state.payment;
   const isBank = payType === 'bank';
+  const isSubmitting = submitting && state.run?.outcome !== 'off';
   const { allocations, credit } = allocateOldestFirst(customer.openInvoices, amount);
-  const canRecord = amount > 0 && (!isBank || reference.trim().length > 0);
+  const canRecord = Number.isFinite(amount) && amount > 0 && (!isBank || reference.trim().length > 0);
 
   return (
     <HeroSheet
@@ -46,11 +49,17 @@ export default function PaymentScreen() {
         <>
           <FooterBar>
             <Button
-              label="Record payment"
+              label={isSubmitting ? 'Recording payment...' : 'Record payment'}
               variant="light"
-              disabled={!canRecord}
+              disabled={!canRecord || isSubmitting}
               onPress={() => {
-                dispatch({ type: 'startRun', session: createSession('payment', customer.id, amount, true) });
+                if (submissionStarted.current && state.run?.outcome !== 'off') return;
+                submissionStarted.current = true;
+                setSubmitting(true);
+                dispatch({
+                  type: 'startRun',
+                  session: createSession('payment', customer.id, amount, true, state.scenario),
+                });
                 router.push('/processing');
               }}
             />

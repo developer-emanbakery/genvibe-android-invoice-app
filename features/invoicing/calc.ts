@@ -8,17 +8,26 @@ export interface Totals {
   total: number;
 }
 
-/** Cart totals with 15% VAT. */
-export function calcTotals(lines: readonly CartLine[]): Totals {
-  const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.price, 0);
-  const vat = subtotal * VAT_RATE;
-  return { subtotal, vat, total: subtotal + vat };
+export type ValueCheck = { ok: true } | { ok: false; message: string };
+
+export function validateQuantity(quantity: number, allowDecimal: boolean): ValueCheck {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return { ok: false, message: 'Enter a number greater than 0.' };
+  }
+  if (!allowDecimal && !Number.isInteger(quantity)) {
+    return { ok: false, message: 'This product must be entered in whole units.' };
+  }
+  return { ok: true };
 }
 
-export type PriceCheck = { ok: true } | { ok: false; message: string };
-
-/** A unit price may never exceed the product's maximum. */
-export function validatePrice(price: number, maxPrice: number): PriceCheck {
+/** A unit price must be finite, positive, and within the product's configured cap. */
+export function validatePrice(price: number, maxPrice: number): ValueCheck {
+  if (!Number.isFinite(price) || price <= 0) {
+    return { ok: false, message: 'Enter a valid price greater than 0.' };
+  }
+  if (!Number.isFinite(maxPrice) || maxPrice <= 0) {
+    return { ok: false, message: 'A valid price limit is not available for this product.' };
+  }
   if (price > maxPrice) {
     const fmt = (n: number) => n.toFixed(2);
     return {
@@ -27,6 +36,17 @@ export function validatePrice(price: number, maxPrice: number): PriceCheck {
     };
   }
   return { ok: true };
+}
+
+function roundCurrency(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/** Cart totals with 15% VAT. */
+export function calcTotals(lines: readonly CartLine[]): Totals {
+  const subtotal = roundCurrency(lines.reduce((sum, line) => sum + roundCurrency(line.quantity * line.price), 0));
+  const vat = roundCurrency(subtotal * VAT_RATE);
+  return { subtotal, vat, total: roundCurrency(subtotal + vat) };
 }
 
 export interface AllocationResult {

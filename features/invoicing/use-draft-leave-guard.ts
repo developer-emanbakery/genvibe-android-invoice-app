@@ -10,7 +10,7 @@ export const DRAFT_DISCARD_CONFIRMATION = {
   confirmLabel: 'Discard & Leave',
 } as const;
 
-export function useDraftLeaveGuard(enabled = true): void {
+export function useDraftLeaveGuard(enabled = true): () => void {
   const { state, dispatch } = useInvoicing();
   const confirm = useConfirmDialog();
   const isFocused = useIsFocused();
@@ -25,7 +25,7 @@ export function useDraftLeaveGuard(enabled = true): void {
     [confirm, dispatch],
   );
 
-  usePreventRemove(preventRemove, ({ repeat }) => {
+  return usePreventRemove(preventRemove, ({ repeat }) => {
     void confirmDiscard(repeat);
   });
 }

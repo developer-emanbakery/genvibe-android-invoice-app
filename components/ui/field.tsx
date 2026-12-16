@@ -8,22 +8,23 @@ interface Props extends TextInputProps {
 
 export function Field({ label, ...rest }: Props) {
   const [focused, setFocused] = useState(false);
+  const { style, ...inputProps } = rest;
   return (
     <View style={styles.wrap}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={colors.slate}
-        {...rest}
+        {...inputProps}
         onFocus={(e) => {
           setFocused(true);
-          rest.onFocus?.(e);
+          inputProps.onFocus?.(e);
         }}
         onBlur={(e) => {
           setFocused(false);
-          rest.onBlur?.(e);
+          inputProps.onBlur?.(e);
         }}
-        style={[styles.input, focused && styles.focused]}
+        style={[styles.input, focused && styles.focused, style]}
       />
     </View>
   );

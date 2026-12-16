@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radii, shadows, spacing, type } from '@/constants/theme';
 import { Button } from './button';
 
@@ -22,6 +23,7 @@ interface PendingDialog {
 export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<PendingDialog | null>(null);
   const pending = useRef<PendingDialog | null>(null);
+  const insets = useSafeAreaInsets();
 
   const confirm = useCallback<Confirm>(
     (options) =>
@@ -52,34 +54,50 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
         statusBarTranslucent
         onRequestClose={() => close(false)}
       >
-        <View style={styles.overlay}>
+        <View
+          style={[
+            styles.overlay,
+            {
+              paddingTop: Math.max(spacing.xl, insets.top + spacing.sm),
+              paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.sm),
+            },
+          ]}
+        >
           <Pressable
             style={StyleSheet.absoluteFill}
             accessibilityRole="button"
             accessibilityLabel="Dismiss confirmation"
             onPress={() => close(false)}
           />
-          {dialog ? (
-            <View style={[styles.card, shadows.float]} accessibilityViewIsModal>
-              <Text style={styles.title} accessibilityRole="header">
-                {dialog.options.title}
-              </Text>
-              <Text style={styles.message}>{dialog.options.message}</Text>
-              <View style={styles.actions}>
-                <Button
-                  label={dialog.options.cancelLabel}
-                  variant="outline"
-                  style={styles.action}
-                  onPress={() => close(false)}
-                />
-                <Button
-                  label={dialog.options.confirmLabel}
-                  style={styles.action}
-                  onPress={() => close(true)}
-                />
+          <ScrollView
+            pointerEvents="box-none"
+            style={styles.scroll}
+            contentContainerStyle={styles.centered}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {dialog ? (
+              <View style={[styles.card, shadows.float]} accessibilityViewIsModal>
+                <Text style={styles.title} accessibilityRole="header">
+                  {dialog.options.title}
+                </Text>
+                <Text style={styles.message}>{dialog.options.message}</Text>
+                <View style={styles.actions}>
+                  <Button
+                    label={dialog.options.cancelLabel}
+                    variant="outline"
+                    style={styles.action}
+                    onPress={() => close(false)}
+                  />
+                  <Button
+                    label={dialog.options.confirmLabel}
+                    style={styles.action}
+                    onPress={() => close(true)}
+                  />
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
+          </ScrollView>
         </View>
       </Modal>
     </ConfirmContext.Provider>
@@ -95,10 +113,11 @@ export function useConfirmDialog(): Confirm {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: 'center',
     padding: spacing.xl,
     backgroundColor: colors.scrim,
   },
+  scroll: { flex: 1 },
+  centered: { flexGrow: 1, justifyContent: 'center' },
   card: {
     padding: spacing.xl,
     borderRadius: radii.sheet,

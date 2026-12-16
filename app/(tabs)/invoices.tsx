@@ -16,7 +16,8 @@ export default function InvoicesScreen() {
   const router = useRouter();
   const { dispatch } = useInvoicing();
   const [period, setPeriod] = useState<Period>('today');
-  const items = period === 'yesterday' ? INVOICE_HISTORY.slice(2) : INVOICE_HISTORY;
+  const items =
+    period === 'all' ? INVOICE_HISTORY : INVOICE_HISTORY.filter((invoice) => invoice.period === period);
 
   return (
     <HeroSheet
@@ -27,40 +28,46 @@ export default function InvoicesScreen() {
       title="My invoices"
     >
       <PeriodChips value={period} onChange={setPeriod} />
-      <View style={styles.list}>
-        {items.map((h, i) => (
-          <PressableScale
-            key={h.number}
-            scaleTo={0.985}
-            accessibilityRole="button"
-            accessibilityLabel={`${h.customerName}, ${h.number}, ${formatAmount(h.total)} riyals, ${h.status}`}
-            style={[styles.row, i > 0 && styles.divider]}
-            onPress={() => {
-              dispatch({ type: 'selectCustomer', id: h.customerId });
-              dispatch({ type: 'startRun', session: archivedSession(h.number, h.customerId, h.total) });
-              router.push('/result');
-            }}
-          >
-            <View style={styles.icon}>
-              <ReceiptText size={20} color={colors.ink} strokeWidth={1.4} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.name} numberOfLines={1}>
-                {h.customerName}
-              </Text>
-              <Text style={[styles.caption, tabular]}>
-                {h.number} · {h.time}
-              </Text>
-            </View>
-            <View style={styles.right}>
-              <Text style={[styles.amount, tabular]}>SAR {formatAmount(h.total)}</Text>
-              <View style={[styles.pill, h.status === 'Cleared' ? styles.pillOk : styles.pillWait]}>
-                <Text style={[styles.pillText, { color: h.status === 'Cleared' ? colors.muted : colors.warning }]}>{h.status}</Text>
+      {items.length === 0 ? (
+        <Text style={styles.empty}>No invoices for this period. Try another period.</Text>
+      ) : (
+        <View style={styles.list}>
+          {items.map((h, i) => (
+            <PressableScale
+              key={h.number}
+              scaleTo={0.985}
+              accessibilityRole="button"
+              accessibilityLabel={`${h.customerName}, ${h.number}, ${formatAmount(h.total)} riyals, ${h.status}`}
+              style={[styles.row, i > 0 && styles.divider]}
+              onPress={() => {
+                dispatch({ type: 'selectCustomer', id: h.customerId });
+                dispatch({ type: 'startRun', session: archivedSession(h.number, h.customerId, h.total) });
+                router.push('/result');
+              }}
+            >
+              <View style={styles.icon}>
+                <ReceiptText size={20} color={colors.ink} strokeWidth={1.4} />
               </View>
-            </View>
-          </PressableScale>
-        ))}
-      </View>
+              <View style={styles.flex}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {h.customerName}
+                </Text>
+                <Text style={[styles.caption, tabular]}>
+                  {h.number} · {h.time}
+                </Text>
+              </View>
+              <View style={styles.right}>
+                <Text style={[styles.amount, tabular]}>SAR {formatAmount(h.total)}</Text>
+                <View style={[styles.pill, h.status === 'Cleared' ? styles.pillOk : styles.pillWait]}>
+                  <Text style={[styles.pillText, { color: h.status === 'Cleared' ? colors.muted : colors.warning }]}>
+                    {h.status}
+                  </Text>
+                </View>
+              </View>
+            </PressableScale>
+          ))}
+        </View>
+      )}
     </HeroSheet>
   );
 }
@@ -68,6 +75,7 @@ export default function InvoicesScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   list: { marginTop: spacing.lg },
+  empty: { ...type.body, color: colors.muted, marginTop: spacing.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 80, paddingVertical: spacing.md },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   icon: { width: HIT + 4, height: HIT + 4, borderRadius: (HIT + 4) / 2, backgroundColor: colors.mist, alignItems: 'center', justifyContent: 'center' },

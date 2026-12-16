@@ -1,5 +1,5 @@
 import { Pressable, type GestureResponderEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { motion } from '@/constants/theme';
 import { tapLight } from '@/lib/haptics';
 
@@ -14,7 +14,8 @@ type Props = Omit<PressableProps, 'style'> & {
 
 export function PressableScale({ style, scaleTo = 0.97, haptic = false, onPressIn, onPressOut, onPress, disabled, ...rest }: Props) {
   const scale = useSharedValue(1);
-  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const reducedMotion = useReducedMotion();
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
 
   return (
     <AnimatedPressable
@@ -22,13 +23,11 @@ export function PressableScale({ style, scaleTo = 0.97, haptic = false, onPressI
       disabled={disabled}
       style={[style, animated, disabled ? { opacity: 0.4 } : null]}
       onPressIn={(e: GestureResponderEvent) => {
-        // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(scaleTo, { duration: motion.fast, easing: motion.easeOut });
+        if (!reducedMotion) scale.set(withTiming(scaleTo, { duration: motion.fast, easing: motion.easeOut }));
         onPressIn?.(e);
       }}
       onPressOut={(e: GestureResponderEvent) => {
-        // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(1, { duration: motion.base, easing: motion.easeOut });
+        if (!reducedMotion) scale.set(withTiming(1, { duration: motion.fast, easing: motion.easeOut }));
         onPressOut?.(e);
       }}
       onPress={(e: GestureResponderEvent) => {

@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.emanbakeries.eman",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ECF2ED"

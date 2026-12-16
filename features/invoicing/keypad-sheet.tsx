@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -41,18 +41,31 @@ function Cursor() {
 }
 
 /** The custom numeric keypad, presented as a bottom sheet. Logic lives in keypad.ts. */
-export function KeypadSheet({ visible, onClose, onCancel, stage, product, onLine, onAmount }: Props) {
+export function KeypadSheet(props: Props) {
+  return <KeypadSheetContent key={`${props.stage}:${props.product?.id ?? ''}`} {...props} />;
+}
+
+function KeypadSheetContent({ visible, onClose, onCancel, stage, product, onLine, onAmount }: Props) {
   const [ks, setKs] = useState<KeypadState>(() => initialKeypadState(stage));
+  const submitted = useRef(false);
 
   useEffect(() => {
-    if (visible) setKs(initialKeypadState(stage));
-  }, [visible, stage, product?.id]);
+    if (visible) submitted.current = false;
+  }, [visible]);
 
   const handleKey = (key: KeypadKey) => {
+    if (submitted.current) return;
     const out = pressKey(ks, key, product);
     setKs(out.state);
-    if (out.result?.kind === 'line') onLine(out.result.quantity, out.result.price);
-    else if (out.result?.kind === 'amount') onAmount(out.result.amount);
+    if (out.result?.kind === 'line') {
+      submitted.current = true;
+      setKs(initialKeypadState(stage));
+      onLine(out.result.quantity, out.result.price);
+    } else if (out.result?.kind === 'amount') {
+      submitted.current = true;
+      setKs(initialKeypadState(stage));
+      onAmount(out.result.amount);
+    }
   };
 
   const name = product?.name ?? '';

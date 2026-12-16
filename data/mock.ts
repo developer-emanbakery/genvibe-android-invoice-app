@@ -49,14 +49,14 @@ export const PRODUCTS: Product[] = [
 ];
 
 export const INVOICE_HISTORY: InvoiceHistoryItem[] = [
-  { number: 'INV/10501', customerId: 'c2', customerName: 'Najd Grocery', time: '14:20', total: 86.25, status: 'Cleared' },
-  { number: 'INV/10498', customerId: 'c4', customerName: 'Baraka Mini Market', time: '12:05', total: 95.75, status: 'Cleared' },
-  { number: 'INV/10490', customerId: 'c3', customerName: 'Hotel Corniche Catering', time: '09:40', total: 700, status: 'Pending' },
-  { number: 'INV/10477', customerId: 'c1', customerName: 'Al Rawaq Al Halabi Restaurant', time: '07:15', total: 312.5, status: 'Cleared' },
+  { number: 'INV/10501', customerId: 'c2', customerName: 'Najd Grocery', period: 'today', time: '14:20', total: 86.25, status: 'Cleared' },
+  { number: 'INV/10498', customerId: 'c4', customerName: 'Baraka Mini Market', period: 'today', time: '12:05', total: 95.75, status: 'Cleared' },
+  { number: 'INV/10490', customerId: 'c3', customerName: 'Hotel Corniche Catering', period: 'yesterday', time: '09:40', total: 700, status: 'Pending' },
+  { number: 'INV/10477', customerId: 'c1', customerName: 'Al Rawaq Al Halabi Restaurant', period: 'yesterday', time: '07:15', total: 312.5, status: 'Cleared' },
 ];
 
-export const CASH_BY_PERIOD: { today: CashTotals; yesterday: CashTotals; custom: CashTotals } = {
+export const CASH_BY_PERIOD: { today: CashTotals; yesterday: CashTotals; all: CashTotals } = {
   today: { cash: 1845.5, bank: 960 },
   yesterday: { cash: 2310, bank: 1120 },
-  custom: { cash: 1845.5, bank: 960 },
+  all: { cash: 4155.5, bank: 2080 },
 };

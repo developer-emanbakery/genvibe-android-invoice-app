@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from 'react';
-import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, motion, radii, shadows, spacing } from '@/constants/theme';
 
@@ -22,15 +23,16 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
   const progress = useSharedValue(0);
   const drag = useSharedValue(0);
   const sheetHeight = useSharedValue(windowHeight);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (visible) {
-      drag.value = 0;
-      progress.value = withTiming(1, { duration: motion.slow, easing: motion.easeOut });
+      drag.set(0);
+      progress.set(reducedMotion ? 1 : withTiming(1, { duration: motion.slow, easing: motion.easeOut }));
       return;
     }
-    progress.value = withTiming(0, { duration: motion.base, easing: motion.easeInOut });
-  }, [visible, progress, drag]);
+    progress.set(reducedMotion ? 0 : withTiming(0, { duration: motion.base, easing: motion.easeInOut }));
+  }, [visible, progress, drag, reducedMotion]);
 
   useEffect(() => {
     if (!visible) return;
@@ -42,24 +44,20 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
   }, [visible, onClose]);
 
   const pan = Gesture.Pan()
-    .runOnJS(true)
     .onUpdate((e) => {
-      // Reanimated shared values are intentionally mutable from gesture callbacks.
-      // eslint-disable-next-line react-hooks/immutability
-      drag.value = Math.max(0, e.translationY);
+      drag.set(Math.max(0, e.translationY));
     })
     .onEnd((e) => {
       if (e.translationY > 120 || e.velocityY > 900) {
-        onClose();
+        scheduleOnRN(onClose);
       } else {
-        // eslint-disable-next-line react-hooks/immutability
-        drag.value = withTiming(0, { duration: motion.base, easing: motion.easeOut });
+        drag.set(reducedMotion ? 0 : withTiming(0, { duration: motion.base, easing: motion.easeOut }));
       }
     });
 
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
   const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - progress.value) * sheetHeight.value + drag.value }],
+    transform: [{ translateY: (1 - progress.get()) * sheetHeight.get() + drag.get() }],
   }));
 
   return (
@@ -81,16 +79,28 @@ export function BottomSheet({ visible, onClose, accessibilityLabel, children }: 
         accessibilityViewIsModal
         accessibilityLabel={accessibilityLabel}
         onLayout={(e) => {
-          sheetHeight.value = e.nativeEvent.layout.height;
+          sheetHeight.set(e.nativeEvent.layout.height);
         }}
-        style={[styles.sheet, shadows.sheet, { paddingBottom: insets.bottom + spacing.lg }, sheetStyle]}
+        style={[
+          styles.sheet,
+          shadows.sheet,
+          { maxHeight: Math.max(0, windowHeight - insets.top), paddingBottom: insets.bottom + spacing.lg },
+          sheetStyle,
+        ]}
       >
         <GestureDetector gesture={pan}>
           <View style={styles.grabZone} accessibilityElementsHidden importantForAccessibility="no">
             <View style={styles.grabber} />
           </View>
         </GestureDetector>
-        {children}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
       </Animated.View>
     </View>
   );
@@ -104,7 +114,10 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radii.sheet,
     borderTopRightRadius: radii.sheet,
     paddingHorizontal: spacing.xl,
+    flexShrink: 1,
   },
   grabZone: { height: 32, alignItems: 'center', justifyContent: 'center' },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line },
+  scroll: { flexShrink: 1 },
+  content: { flexGrow: 1 },
 });

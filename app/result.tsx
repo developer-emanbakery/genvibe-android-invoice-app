@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, usePreventRemove, useRouter } from 'expo-router';
 import { Printer, Share2 } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { HeroSheet } from '@/components/ui/hero-sheet';
@@ -33,8 +33,12 @@ export default function ResultScreen() {
   const toast = useToast();
   const { state, dispatch } = useInvoicing();
   const confirm = useConfirmDialog();
-  useDraftLeaveGuard();
+  const disableDraftGuard = useDraftLeaveGuard();
   const run = state.run;
+  usePreventRemove(Boolean(run && (run.archived || run.outcome === 'ok')), ({ repeat }) => {
+    dispatch({ type: 'resetDraft' });
+    repeat();
+  });
   if (!run) return <Redirect href="/" />;
 
   const customer = CUSTOMERS.find((c) => c.id === run.customerId);
@@ -49,11 +53,13 @@ export default function ResultScreen() {
     ? 'Nothing was created'
     : failedZatca
       ? 'ZATCA did not accept it'
-      : isInvoice
-        ? run.archived
-          ? run.reference
-          : 'Invoice issued'
-        : 'Payment recorded';
+      : payFailed && !isInvoice
+        ? 'Payment failed'
+        : isInvoice
+          ? run.archived
+            ? run.reference
+            : 'Invoice issued'
+          : 'Payment recorded';
   const eyebrow = offline ? 'No connection' : run.archived ? name : `${run.reference} · ${name}`;
 
   const done = async () => {
@@ -89,16 +95,23 @@ export default function ResultScreen() {
     >
       {offline ? (
         <>
-          <Text style={styles.lead}>Odoo was not reached. Your items are kept.</Text>
+          <Text style={styles.lead}>Odoo was not reached. Your {isInvoice ? 'invoice' : 'payment'} draft is kept.</Text>
           <View style={styles.actions}>
             <Button
               label="Try again"
               onPress={() => {
-                dispatch({ type: 'setOutcome', outcome: null });
+                dispatch({ type: 'retryRun' });
                 router.push('/processing');
               }}
             />
-            <Button label="Go back" variant="outline" onPress={() => router.back()} />
+            <Button
+              label="Go back"
+              variant="outline"
+              onPress={() => {
+                disableDraftGuard();
+                router.back();
+              }}
+            />
           </View>
         </>
       ) : (
@@ -130,7 +143,15 @@ export default function ResultScreen() {
                 )}
               </>
             ) : (
-              <StatusRow tone="success" title="Odoo" detail="Payment posted · applied oldest invoice first" />
+              <StatusRow
+                tone={payFailed ? 'danger' : 'success'}
+                title="Odoo"
+                detail={
+                  payFailed
+                    ? 'Payment could not be posted. The payment draft is kept.'
+                    : 'Payment posted · applied oldest invoice first'
+                }
+              />
             )}
           </View>
 
