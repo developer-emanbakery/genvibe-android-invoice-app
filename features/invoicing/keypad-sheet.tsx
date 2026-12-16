@@ -87,7 +87,10 @@ export function KeypadSheet({ visible, onClose, stage, product, onLine, onAmount
       <View style={styles.pad}>
         <Keypad onKey={handleKey} decimalEnabled={canUseDecimal(ks.stage, product)} />
       </View>
-      <Button label="Cancel" variant="ghost" onPress={onClose} />
+      <View style={styles.actions}>
+        <Button label="Cancel" variant="outline" onPress={onClose} style={styles.actionButton} />
+        <Button label="OK" onPress={() => handleKey('ok')} style={styles.actionButton} />
+      </View>
     </BottomSheet>
   );
 }
@@ -114,5 +117,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   errorText: { ...type.caption, color: colors.danger, fontFamily: 'Outfit_500Medium' },
-  pad: { marginTop: spacing.md, marginBottom: spacing.xs },
+  pad: { marginTop: spacing.md },
+  actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.lg },
+  actionButton: { flex: 1, minHeight: 56, paddingHorizontal: spacing.sm },
 });

@@ -7,7 +7,7 @@ export type KeypadStage = 'quantity' | 'price' | 'amount';
 
 export type KeypadKey =
   | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
-  | '.' | 'back' | 'clear' | 'ok';
+  | '.' | 'back' | 'ok';
 
 export interface KeypadState {
   stage: KeypadStage;
@@ -63,8 +63,6 @@ export function pressKey(state: KeypadState, key: KeypadKey, product?: Product):
   let value = cleared.value;
   if (key === 'back') {
     value = value.slice(0, -1);
-  } else if (key === 'clear') {
-    value = '';
   } else if (key === '.') {
     if (canUseDecimal(state.stage, product) && !value.includes('.')) value = `${value || '0'}.`;
   } else {
