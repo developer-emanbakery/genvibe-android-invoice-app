@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useReducer, type Dispatch, type ReactNode } from 'react';
-import type { CartLine, DemoScenario, PaperWidth, PaymentDraft, RunOutcome, RunSession } from './types';
+import type { CartLine, DemoScenario, InvoiceProvider, PaperWidth, PaymentDraft, RunOutcome, RunSession } from './types';
 
 /** Shared in-memory state for the whole demo flow (no backend). */
 
@@ -7,6 +7,8 @@ export type PickMode = 'invoice' | 'payment' | null;
 
 interface State {
   signedIn: boolean;
+  username: string | null;
+  provider: InvoiceProvider;
   customerId: string | null;
   pickMode: PickMode;
   draftKind: PickMode;
@@ -19,7 +21,7 @@ interface State {
 }
 
 type Action =
-  | { type: 'signIn' }
+  | { type: 'signIn'; provider: InvoiceProvider; username: string }
   | { type: 'signOut' }
   | { type: 'selectCustomer'; id: string }
   | { type: 'setPickMode'; mode: PickMode }
@@ -31,6 +33,7 @@ type Action =
   | { type: 'startRun'; session: RunSession }
   | { type: 'retryRun' }
   | { type: 'setOutcome'; outcome: RunOutcome | null }
+  | { type: 'updateRun'; patch: Partial<RunSession> }
   | { type: 'setScenario'; scenario: DemoScenario }
   | { type: 'setPaperWidth'; width: PaperWidth };
 
@@ -50,6 +53,8 @@ function emptyDraft() {
 
 const initialState: State = {
   signedIn: false,
+  username: null,
+  provider: 'demo',
   customerId: null,
   pickMode: null,
   draftKind: null,
@@ -64,7 +69,7 @@ const initialState: State = {
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'signIn':
-      return { ...state, signedIn: true };
+      return { ...state, signedIn: true, username: action.username, provider: action.provider };
     case 'signOut':
       return initialState;
     case 'selectCustomer':
@@ -91,9 +96,22 @@ function reducer(state: State, action: Action): State {
     case 'startRun':
       return { ...state, run: action.session, scenario: 'ok' };
     case 'retryRun':
-      return state.run ? { ...state, run: { ...state.run, scenario: 'ok', outcome: null } } : state;
+      return state.run
+        ? {
+            ...state,
+            run: {
+              ...state.run,
+              scenario: 'ok',
+              outcome: null,
+              errorMessage: undefined,
+              operationUncertain: false,
+            },
+          }
+        : state;
     case 'setOutcome':
       return state.run ? { ...state, run: { ...state.run, outcome: action.outcome } } : state;
+    case 'updateRun':
+      return state.run ? { ...state, run: { ...state.run, ...action.patch } } : state;
     case 'setScenario':
       return { ...state, scenario: action.scenario };
     case 'setPaperWidth':

@@ -50,10 +50,10 @@ export default function CustomerProfileScreen() {
           }}
         />
         <Button
-          label="Record payment"
+          label={state.provider === 'odoo' ? 'Payment setup required' : 'Record payment'}
           Icon={CreditCard}
           variant="outline"
-          disabled={customer.balance <= 0}
+          disabled={customer.balance <= 0 || state.provider === 'odoo'}
           onPress={() => {
             dispatch({ type: 'beginDraft', kind: 'payment', customerId: customer.id });
             router.push('/payment');

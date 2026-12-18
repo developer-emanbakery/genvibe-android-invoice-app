@@ -5,6 +5,7 @@ export interface OpenInvoice {
 
 export interface Customer {
   id: string;
+  odooId?: number;
   name: string;
   vat: string;
   /** Balance owed, in SAR. */
@@ -15,6 +16,7 @@ export interface Customer {
 
 export interface Product {
   id: string;
+  odooId?: number;
   name: string;
   /** Price-per-unit cap in SAR. */
   maxPrice: number;
@@ -49,7 +51,8 @@ export interface CashTotals {
 }
 
 export type RunKind = 'invoice' | 'payment';
-export type RunOutcome = 'ok' | 'zatca' | 'pay' | 'off';
+export type RunOutcome = 'ok' | 'zatca' | 'pay' | 'off' | 'create_error' | 'post_error';
+export type InvoiceProvider = 'demo' | 'odoo';
 
 /** One create-invoice / record-payment attempt, shared by the processing and result screens. */
 export interface RunSession {
@@ -58,11 +61,16 @@ export interface RunSession {
   customerId: string;
   total: number;
   scenario: DemoScenario;
+  provider: InvoiceProvider;
   /** Invoice: was it paid in cash now. Payment: always true. */
   paid: boolean;
   outcome: RunOutcome | null;
   /** True when opened from history (no processing, no payment row). */
   archived: boolean;
+  odooMoveId?: number;
+  odooMoveName?: string | null;
+  errorMessage?: string;
+  operationUncertain?: boolean;
 }
 
 export interface PaymentDraft {

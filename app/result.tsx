@@ -48,22 +48,49 @@ export default function ResultScreen() {
   const failedZatca = outcome === 'zatca';
   const offline = outcome === 'off';
   const payFailed = outcome === 'pay';
+  const odooCreateFailed = outcome === 'create_error';
+  const odooPostFailed = outcome === 'post_error';
+  const odooFailed = run.provider === 'odoo' && (odooCreateFailed || odooPostFailed);
 
   const title = offline
     ? 'Nothing was created'
-    : failedZatca
-      ? 'ZATCA did not accept it'
-      : payFailed && !isInvoice
-        ? 'Payment failed'
-        : isInvoice
-          ? run.archived
-            ? run.reference
-            : 'Invoice issued'
-          : 'Payment recorded';
-  const eyebrow = offline ? 'No connection' : run.archived ? name : `${run.reference} · ${name}`;
+    : odooCreateFailed
+      ? run.operationUncertain
+        ? 'Invoice status unknown'
+        : 'Invoice was not created'
+      : odooPostFailed
+        ? 'Invoice was not posted'
+        : failedZatca
+          ? 'ZATCA did not accept it'
+          : payFailed && !isInvoice
+            ? 'Payment failed'
+            : isInvoice
+              ? run.archived
+                ? run.reference
+                : 'Invoice issued'
+              : 'Payment recorded';
+  const eyebrow = offline
+    ? 'No connection'
+    : run.provider === 'odoo' && run.odooMoveId
+      ? `Odoo invoice #${run.odooMoveId} · ${name}`
+      : run.archived
+        ? name
+        : `${run.reference} · ${name}`;
 
   const done = async () => {
-    if (hasUnsavedDraft(state) && !(await confirm(DRAFT_DISCARD_CONFIRMATION))) return;
+    const confirmation =
+      run.provider === 'odoo' && run.odooMoveId
+        ? {
+            ...DRAFT_DISCARD_CONFIRMATION,
+            message: 'Your local entry will be cleared. The Odoo invoice draft remains in Odoo until it is posted or canceled there.',
+          }
+        : run.provider === 'odoo' && run.operationUncertain
+          ? {
+              ...DRAFT_DISCARD_CONFIRMATION,
+              message: 'Your local entry will be cleared. Check Odoo before creating another invoice because the last request may have completed.',
+            }
+          : DRAFT_DISCARD_CONFIRMATION;
+    if (hasUnsavedDraft(state) && !(await confirm(confirmation))) return;
     if (run.archived) {
       dispatch({ type: 'resetDraft' });
       requestAnimationFrame(() => router.back());
@@ -93,7 +120,38 @@ export default function ResultScreen() {
         )
       }
     >
-      {offline ? (
+      {odooFailed ? (
+        <>
+          <Text style={styles.lead}>{run.errorMessage ?? 'Odoo could not complete the invoice request.'}</Text>
+          {run.operationUncertain && !odooPostFailed ? (
+            <Text style={styles.warning}>
+              Odoo may have received this request. Check the invoice in Odoo before trying again to avoid duplicates.
+            </Text>
+          ) : null}
+          <View style={styles.actions}>
+            {odooPostFailed ? (
+              <Button
+                label="Retry posting"
+                disabled={!run.odooMoveId}
+                onPress={() => {
+                  dispatch({ type: 'retryRun' });
+                  router.push('/processing');
+                }}
+              />
+            ) : !run.operationUncertain ? (
+              <Button
+                label="Return to review"
+                variant="outline"
+                onPress={() => {
+                  disableDraftGuard();
+                  router.back();
+                }}
+              />
+            ) : null}
+            <Button label="Done" variant="outline" onPress={done} />
+          </View>
+        </>
+      ) : offline ? (
         <>
           <Text style={styles.lead}>Odoo was not reached. Your {isInvoice ? 'invoice' : 'payment'} draft is kept.</Text>
           <View style={styles.actions}>
@@ -121,14 +179,16 @@ export default function ResultScreen() {
               <>
                 <StatusRow
                   tone={failedZatca ? 'danger' : 'success'}
-                  title="ZATCA"
+                  title={run.provider === 'odoo' ? 'Odoo' : 'ZATCA'}
                   detail={
-                    failedZatca
-                      ? 'Not accepted. Posted in Odoo with this error: (demo) rejected. Do not hand over a printout. Tell the office.'
-                      : 'Cleared'
+                    run.provider === 'odoo'
+                      ? `Posted${run.odooMoveName ? ` as ${run.odooMoveName}` : ''}`
+                      : failedZatca
+                        ? 'Not accepted. Posted in Odoo with this error: (demo) rejected. Do not hand over a printout. Tell the office.'
+                        : 'Cleared'
                   }
                 />
-                {run.archived ? null : (
+                {run.archived || run.provider === 'odoo' ? null : (
                   <StatusRow
                     tone={payFailed ? 'danger' : run.paid ? 'success' : 'warning'}
                     title="Payment"
@@ -155,7 +215,7 @@ export default function ResultScreen() {
             )}
           </View>
 
-          {isInvoice && !failedZatca ? (
+          {isInvoice && !failedZatca && run.provider === 'demo' ? (
             <View style={styles.qr}>
               <QrCode />
               <Text style={styles.qrNote}>Demo QR (the real one comes from Odoo)</Text>
@@ -173,19 +233,23 @@ export default function ResultScreen() {
                 }}
               />
             ) : null}
-            <Button
-              label={`Print ${isInvoice ? 'invoice' : 'receipt'}`}
-              Icon={Printer}
-              disabled={failedZatca}
-              onPress={() => toast(`Sent to ${state.paperWidth} mm printer (demo)`)}
-            />
-            {isInvoice && !failedZatca ? (
-              <Button
-                label="Share PDF"
-                Icon={Share2}
-                variant="outline"
-                onPress={() => toast('PDF with your letterhead comes from Odoo (demo)')}
-              />
+            {run.provider === 'demo' ? (
+              <>
+                <Button
+                  label={`Print ${isInvoice ? 'invoice' : 'receipt'}`}
+                  Icon={Printer}
+                  disabled={failedZatca}
+                  onPress={() => toast(`Sent to ${state.paperWidth} mm printer (demo)`)}
+                />
+                {isInvoice && !failedZatca ? (
+                  <Button
+                    label="Share PDF"
+                    Icon={Share2}
+                    variant="outline"
+                    onPress={() => toast('PDF with your letterhead comes from Odoo (demo)')}
+                  />
+                ) : null}
+              </>
             ) : null}
             <Button label="Done" variant="outline" onPress={done} />
           </View>
@@ -200,6 +264,7 @@ const styles = StyleSheet.create({
   footLabel: { ...type.eyebrow, color: colors.onImageMuted },
   footAmount: { ...type.displayMd, color: colors.onImage, marginTop: 4 },
   lead: { ...type.body, color: colors.muted, marginBottom: spacing.xl },
+  warning: { ...type.caption, color: colors.warning, marginTop: -spacing.md },
   card: { backgroundColor: colors.mist, borderRadius: radii.card, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   statusRow: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md },
   statusDot: { width: 12, height: 12, borderRadius: 6, marginTop: 6 },

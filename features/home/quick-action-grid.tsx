@@ -14,6 +14,7 @@ import {
 import { colors, fonts, spacing } from '@/constants/theme';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useInvoicing } from '@/features/invoicing/store';
+import { useToast } from '@/components/ui/toast';
 
 interface ActionDef {
   label: string;
@@ -35,7 +36,8 @@ const ACTIONS: ActionDef[] = [
 
 export function QuickActionGrid() {
   const router = useRouter();
-  const { dispatch } = useInvoicing();
+  const { state, dispatch } = useInvoicing();
+  const toast = useToast();
 
   return (
     <View className="flex-row flex-wrap" style={styles.grid}>
@@ -47,6 +49,10 @@ export function QuickActionGrid() {
           accessibilityLabel={label}
           style={styles.item}
           onPress={() => {
+            if (pick === 'payment' && state.provider === 'odoo') {
+              toast('Customer payment recording is not integrated with Odoo yet.');
+              return;
+            }
             dispatch({ type: 'setPickMode', mode: pick ?? null });
             router.push(href);
           }}

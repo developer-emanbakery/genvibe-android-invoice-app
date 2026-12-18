@@ -25,7 +25,9 @@ export default function ReviewScreen() {
 
   const totals = calcTotals(state.cart);
   const canCreate = Number.isFinite(totals.total) && totals.total > 0;
-  const isSubmitting = submitting && state.run?.outcome !== 'off';
+  const canRetryCreate = state.run?.outcome === 'off' ||
+    (state.run?.outcome === 'create_error' && !state.run.operationUncertain);
+  const isSubmitting = submitting && !canRetryCreate;
 
   return (
     <HeroSheet
@@ -42,14 +44,21 @@ export default function ReviewScreen() {
           <Button
             label={isSubmitting ? 'Creating invoice...' : 'Create invoice'}
             variant="light"
-            disabled={state.paid === null || !canCreate || isSubmitting}
+            disabled={(state.provider === 'demo' && state.paid === null) || !canCreate || isSubmitting}
             onPress={() => {
-              if (submissionStarted.current && state.run?.outcome !== 'off') return;
+              if (submissionStarted.current && !canRetryCreate) return;
               submissionStarted.current = true;
               setSubmitting(true);
               dispatch({
                 type: 'startRun',
-                session: createSession('invoice', customer.id, totals.total, state.paid === true, state.scenario),
+                session: createSession(
+                  'invoice',
+                  customer.id,
+                  totals.total,
+                  state.provider === 'demo' && state.paid === true,
+                  state.scenario,
+                  state.provider,
+                ),
               });
               router.push('/processing');
             }}
@@ -64,11 +73,17 @@ export default function ReviewScreen() {
       )}
       <Text style={styles.note}>Preview only. Final totals and VAT come from Odoo.</Text>
 
-      <Text style={styles.question}>Did the customer pay now?</Text>
-      <ChipRow>
-        <Chip label="Paid (cash)" selected={state.paid === true} onPress={() => dispatch({ type: 'setPaid', paid: true })} />
-        <Chip label="Not paid" selected={state.paid === false} onPress={() => dispatch({ type: 'setPaid', paid: false })} />
-      </ChipRow>
+      {state.provider === 'odoo' ? (
+        <Text style={styles.note}>This Odoo integration creates and posts the invoice only. Payment registration is separate.</Text>
+      ) : (
+        <>
+          <Text style={styles.question}>Did the customer pay now?</Text>
+          <ChipRow>
+            <Chip label="Paid (cash)" selected={state.paid === true} onPress={() => dispatch({ type: 'setPaid', paid: true })} />
+            <Chip label="Not paid" selected={state.paid === false} onPress={() => dispatch({ type: 'setPaid', paid: false })} />
+          </ChipRow>
+        </>
+      )}
       <View style={styles.spacer} />
     </HeroSheet>
   );

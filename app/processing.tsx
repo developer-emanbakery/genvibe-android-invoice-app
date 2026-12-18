@@ -18,6 +18,14 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { buildSteps, failureAt } from '@/features/invoicing/run';
 import { DRAFT_DISCARD_CONFIRMATION } from '@/features/invoicing/use-draft-leave-guard';
 import { useInvoicing } from '@/features/invoicing/store';
+import { CUSTOMERS, PRODUCTS } from '@/data/mock';
+import {
+  getOdooConfig,
+  getOdooCredentials,
+  OdooIntegrationError,
+  OdooInvoicePostError,
+} from '@/services/odoo/config';
+import { createAndPostCustomerInvoice, mapInvoiceLines, retryPostingCustomerInvoice } from '@/services/odoo/invoices';
 
 const STEP_MS = 900;
 
@@ -39,12 +47,73 @@ export default function ProcessingScreen() {
   const confirm = useConfirmDialog();
   const run = state.run;
   const confirming = useRef(false);
+  const attemptedRun = useRef<string | null>(null);
   const [step, setStep] = useState(0);
 
-  const steps = useMemo(() => (run ? buildSteps(run.kind, run.scenario, run.paid) : []), [run]);
+  const steps = useMemo(() => (run ? buildSteps(run.kind, run.scenario, run.paid, run.provider) : []), [run]);
 
   useEffect(() => {
     if (!run || run.archived || run.outcome !== null) return;
+    if (run.provider === 'odoo' && run.kind === 'invoice') {
+      if (attemptedRun.current === run.reference) return;
+      attemptedRun.current = run.reference;
+      setStep(0);
+      void (async () => {
+        try {
+          const config = getOdooConfig();
+          if (!config) throw new OdooIntegrationError('Odoo is not configured for this build.', 'configuration');
+          const credentials = getOdooCredentials(config);
+          const customer = CUSTOMERS.find((item) => item.id === run.customerId);
+          if (!customer) throw new OdooIntegrationError('The selected customer could not be found.', 'validation');
+          const productIds = new Map(PRODUCTS.map((product) => [product.id, product.odooId]));
+          const lines = mapInvoiceLines(state.cart, productIds);
+          setStep(run.odooMoveId ? 2 : 1);
+
+          const invoice = run.odooMoveId
+            ? await retryPostingCustomerInvoice(config, credentials, run.odooMoveId)
+            : await createAndPostCustomerInvoice(
+                config,
+                credentials,
+                customer.odooId ?? 0,
+                lines,
+                (moveId) => {
+                  dispatch({ type: 'updateRun', patch: { odooMoveId: moveId } });
+                  setStep(2);
+                },
+              );
+          dispatch({
+            type: 'updateRun',
+            patch: {
+              odooMoveId: invoice.moveId,
+              odooMoveName: invoice.name,
+              reference: invoice.name || run.reference,
+              outcome: 'ok',
+              errorMessage: undefined,
+              operationUncertain: false,
+            },
+          });
+          router.replace('/result');
+        } catch (reason) {
+          const postError = reason instanceof OdooInvoicePostError ? reason : null;
+          const integrationError =
+            reason instanceof OdooIntegrationError
+              ? reason
+              : new OdooIntegrationError('The Odoo invoice request failed.', 'rpc');
+          dispatch({
+            type: 'updateRun',
+            patch: {
+              ...(postError ? { odooMoveId: postError.moveId } : {}),
+              outcome: postError ? 'post_error' : 'create_error',
+              errorMessage: integrationError.message,
+              operationUncertain: integrationError.uncertain,
+            },
+          });
+          router.replace('/result');
+        }
+      })();
+      return;
+    }
+
     const timer = setTimeout(() => {
       const failure = failureAt(run.kind, run.scenario, run.paid, step);
       if (failure) {
@@ -58,7 +127,7 @@ export default function ProcessingScreen() {
       }
     }, STEP_MS);
     return () => clearTimeout(timer);
-  }, [dispatch, router, run, step, steps]);
+  }, [dispatch, router, run, state.cart, step, steps]);
 
   useEffect(() => {
     if (!run) return;

@@ -10,6 +10,7 @@ import { colors, fonts, radii, spacing, type } from '@/constants/theme';
 import { DEMO_USER } from '@/data/mock';
 import { useInvoicing } from '@/features/invoicing/store';
 import type { DemoScenario } from '@/features/invoicing/types';
+import { clearOdooCredentials } from '@/services/odoo/config';
 
 const SCENARIOS: { id: DemoScenario; label: string }[] = [
   { id: 'ok', label: 'Success' },
@@ -25,13 +26,19 @@ export default function ProfileScreen() {
   const confirm = useConfirmDialog();
 
   return (
-    <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" eyebrow={DEMO_USER.email} title="Profile">
+    <HeroSheet
+      image={IMAGES.hero}
+      heroHeight={220}
+      size="md"
+      eyebrow={state.provider === 'odoo' ? 'Connected to Odoo' : DEMO_USER.email}
+      title="Profile"
+    >
       <View style={styles.user}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{DEMO_USER.initials}</Text>
         </View>
         <View style={styles.flex}>
-          <Text style={styles.name}>{DEMO_USER.name}</Text>
+          <Text style={styles.name}>{state.username ?? DEMO_USER.name}</Text>
           <Text style={styles.caption}>App version {DEMO_USER.appVersion}</Text>
         </View>
       </View>
@@ -40,23 +47,25 @@ export default function ProfileScreen() {
         <Button label="Printer settings" Icon={Printer} variant="outline" onPress={() => router.push('/printer')} />
       </View>
 
-      <View style={styles.demo}>
-        <Text style={styles.demoTitle}>Demo only: next result</Text>
-        <Text style={styles.caption}>Choose what the next invoice or payment will do.</Text>
-        <View style={styles.chips}>
-          <ChipRow wrap>
-            {SCENARIOS.map((s) => (
-              <Chip
-                key={s.id}
-                label={s.label}
-                selected={state.scenario === s.id}
-                style={styles.chip}
-                onPress={() => dispatch({ type: 'setScenario', scenario: s.id })}
-              />
-            ))}
-          </ChipRow>
+      {state.provider === 'demo' ? (
+        <View style={styles.demo}>
+          <Text style={styles.demoTitle}>Demo only: next result</Text>
+          <Text style={styles.caption}>Choose what the next invoice or payment will do.</Text>
+          <View style={styles.chips}>
+            <ChipRow wrap>
+              {SCENARIOS.map((s) => (
+                <Chip
+                  key={s.id}
+                  label={s.label}
+                  selected={state.scenario === s.id}
+                  style={styles.chip}
+                  onPress={() => dispatch({ type: 'setScenario', scenario: s.id })}
+                />
+              ))}
+            </ChipRow>
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <View style={styles.gap}>
         <Button
@@ -71,6 +80,7 @@ export default function ProfileScreen() {
               confirmLabel: 'Log Out',
             });
             if (!confirmed) return;
+            clearOdooCredentials();
             dispatch({ type: 'signOut' });
             router.replace('/login');
           }}
