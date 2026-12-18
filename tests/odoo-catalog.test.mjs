@@ -62,9 +62,12 @@ async function authenticatedClient(handler) {
   return { client: new OdooJsonRpcClient(config, manager), manager, requests, storage };
 }
 
-test('customer search_read sends the requested domain and fields and maps Odoo IDs', async () => {
+test('customer search_read filters by the active session salesperson and returns assigned prospects', async () => {
   const record = {
     id: 41,
+    user_id: [2, 'Administrator'],
+    active: true,
+    customer_rank: 0,
     name: 'Live Bakery Customer',
     phone: '+966 11 123 4567',
     mobile: false,
@@ -75,18 +78,36 @@ test('customer search_read sends the requested domain and fields and maps Odoo I
     credit: 125.75,
     total_invoiced: 2400,
   };
-  const { client, requests } = await authenticatedClient(({ body }) =>
-    rpcResponse(body, [record]),
-  );
+  const otherSalesperson = { ...record, id: 42, user_id: [99, 'Other Salesperson'], customer_rank: 1 };
+  const inactive = { ...record, id: 43, active: false };
+  const { client, manager, requests } = await authenticatedClient(({ body }) => {
+    const domain = body.params.args[0];
+    const userId = domain.find(([field]) => field === 'user_id')?.[2];
+    const active = domain.find(([field]) => field === 'active')?.[2];
+    const filteredRecords = [record, otherSalesperson, inactive]
+      .filter((candidate) => candidate.user_id[0] === userId && candidate.active === active)
+      .map((candidate) =>
+        Object.fromEntries(body.params.kwargs.fields.map((field) => [field, candidate[field]])),
+      );
+    return rpcResponse(body, filteredRecords);
+  });
 
   const customers = await fetchCustomers(client);
   const request = requests.at(-1);
+  const sessionUid = manager.getSession().uid;
   assert.equal(request.body.params.model, 'res.partner');
   assert.equal(request.body.params.method, 'search_read');
-  assert.deepEqual(request.body.params.args, [[['customer_rank', '>', 0]]]);
+  assert.deepEqual(request.body.params.args, [[
+    ['user_id', '=', sessionUid],
+    ['active', '=', true],
+  ]]);
   assert.deepEqual(request.body.params.kwargs, {
-    fields: ['id', 'name', 'phone', 'mobile', 'email', 'vat', 'street', 'city', 'credit', 'total_invoiced'],
+    fields: ['id', 'user_id', 'name', 'phone', 'mobile', 'email', 'vat', 'street', 'city', 'credit', 'total_invoiced'],
   });
+  assert.equal(record.customer_rank, 0, 'the assigned customer has no invoices yet');
+  assert.equal(customers.length, 1);
+  assert.equal(customers[0].odooId, record.id);
+  assert.equal(customers.some((customer) => customer.odooId === otherSalesperson.id), false);
   assert.deepEqual(customers, [{
     id: '41',
     odooId: 41,

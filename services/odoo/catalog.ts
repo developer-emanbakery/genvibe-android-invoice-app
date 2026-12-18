@@ -2,9 +2,9 @@ import type { Customer, Product } from '../../features/invoicing/types';
 import { OdooIntegrationError } from './config.ts';
 import { OdooJsonRpcClient } from './json-rpc.ts';
 
-const CUSTOMER_DOMAIN = [['customer_rank', '>', 0]];
 const CUSTOMER_FIELDS = [
   'id',
+  'user_id',
   'name',
   'phone',
   'mobile',
@@ -30,7 +30,11 @@ const PRODUCT_FIELDS = [
 ];
 
 export async function fetchCustomers(client: OdooJsonRpcClient): Promise<Customer[]> {
-  const records = await client.execute<unknown[]>('res.partner', 'search_read', [CUSTOMER_DOMAIN], {
+  const domain = [
+    ['user_id', '=', client.getSessionUid()],
+    ['active', '=', true],
+  ];
+  const records = await client.execute<unknown[]>('res.partner', 'search_read', [domain], {
     fields: CUSTOMER_FIELDS,
   });
   if (!Array.isArray(records)) {

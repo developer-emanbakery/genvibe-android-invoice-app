@@ -1,4 +1,4 @@
-import type { OdooConfig, OdooSession } from './config.ts';
+import { OdooIntegrationError, type OdooConfig, type OdooSession } from './config.ts';
 import { OdooSessionManager } from './session-manager.ts';
 
 export class OdooJsonRpcClient {
@@ -15,6 +15,14 @@ export class OdooJsonRpcClient {
 
   authenticate(username: string, password: string): Promise<OdooSession> {
     return this.sessions.authenticate(this.config, username, password);
+  }
+
+  getSessionUid(): number {
+    const uid = this.sessions.getSession()?.uid;
+    if (!uid) {
+      throw new OdooIntegrationError('Sign in to Odoo again before continuing.', 'authentication');
+    }
+    return uid;
   }
 
   execute<T>(

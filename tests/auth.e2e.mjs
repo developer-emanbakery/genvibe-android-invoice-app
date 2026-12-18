@@ -12,6 +12,7 @@ const APP_URL = `http://127.0.0.1:${APP_PORT}`;
 const ODOO_URL = `http://127.0.0.1:${ODOO_PORT}`;
 const VALID_LOGIN = 'operator@eman.test';
 const VALID_PASSWORD = randomBytes(24).toString('base64url');
+const MOCK_UID = 17;
 
 const counters = {
   authenticated: 0,
@@ -25,8 +26,57 @@ const counters = {
   failedProductReads: 0,
 };
 const mockRequests = [];
+const customerDomains = [];
+const customerFieldRequests = [];
 let expireNextCustomerRead = true;
 let failNextProductRead = false;
+const mockPartners = [
+  {
+    id: 41,
+    user_id: [MOCK_UID, 'Eman Operator'],
+    active: true,
+    customer_rank: 0,
+    name: 'Playwright Customer',
+    phone: '+966 11 123 4567',
+    mobile: false,
+    email: 'accounts@example.test',
+    vat: '300123456700003',
+    street: 'Main Road',
+    city: 'Riyadh',
+    credit: 125.75,
+    total_invoiced: 0,
+  },
+  {
+    id: 42,
+    user_id: [99, 'Other Salesperson'],
+    active: true,
+    customer_rank: 1,
+    name: 'Other Salesperson Customer',
+    phone: false,
+    mobile: false,
+    email: false,
+    vat: false,
+    street: false,
+    city: false,
+    credit: 0,
+    total_invoiced: 100,
+  },
+  {
+    id: 43,
+    user_id: [MOCK_UID, 'Eman Operator'],
+    active: false,
+    customer_rank: 1,
+    name: 'Inactive Customer',
+    phone: false,
+    mobile: false,
+    email: false,
+    vat: false,
+    street: false,
+    city: false,
+    credit: 0,
+    total_invoiced: 100,
+  },
+];
 const odooServer = createServer(async (request, response) => {
   mockRequests.push(`${request.method} ${request.url} (${request.headers.origin ?? 'no origin'})`);
   const origin = request.headers.origin ?? '';
@@ -61,7 +111,7 @@ const odooServer = createServer(async (request, response) => {
     const { login, password } = body.params;
     if (login === VALID_LOGIN && password === VALID_PASSWORD) {
       response.setHeader('Set-Cookie', 'session_id=browser-session; HttpOnly; SameSite=Lax; Path=/');
-      result = { uid: 17, username: login, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] };
+      result = { uid: MOCK_UID, username: login, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] };
     } else {
       result = { uid: false };
     }
@@ -70,7 +120,7 @@ const odooServer = createServer(async (request, response) => {
     if (sessionValid) counters.validInfo += 1;
     else counters.invalidInfo += 1;
     result = sessionValid
-      ? { uid: 17, username: VALID_LOGIN, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] }
+      ? { uid: MOCK_UID, username: VALID_LOGIN, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] }
       : { uid: false };
   } else if (request.url === '/web/session/destroy') {
     counters.destroyed += 1;
@@ -78,6 +128,8 @@ const odooServer = createServer(async (request, response) => {
     result = true;
   } else if (request.url === '/web/dataset/call_kw/res.partner/search_read') {
     counters.customerReads += 1;
+    customerDomains.push(body.params.args[0]);
+    customerFieldRequests.push(body.params.kwargs.fields);
     if (!sessionValid || expireNextCustomerRead) {
       expireNextCustomerRead = false;
       counters.expiredCatalogReads += 1;
@@ -87,18 +139,14 @@ const odooServer = createServer(async (request, response) => {
         data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
       };
     } else {
-      result = [{
-        id: 41,
-        name: 'Playwright Customer',
-        phone: '+966 11 123 4567',
-        mobile: false,
-        email: 'accounts@example.test',
-        vat: '300123456700003',
-        street: 'Main Road',
-        city: 'Riyadh',
-        credit: 125.75,
-        total_invoiced: 2400,
-      }];
+      const domain = body.params.args[0];
+      const userId = domain.find(([field]) => field === 'user_id')?.[2];
+      const active = domain.find(([field]) => field === 'active')?.[2];
+      result = mockPartners
+        .filter((partner) => partner.user_id[0] === userId && partner.active === active)
+        .map((partner) =>
+          Object.fromEntries(body.params.kwargs.fields.map((field) => [field, partner[field]])),
+        );
     }
   } else if (request.url === '/web/dataset/call_kw/product.product/search_read') {
     counters.productReads += 1;
@@ -241,18 +289,25 @@ try {
   await page.getByLabel('Username').fill(VALID_LOGIN);
   await page.getByLabel('Password').fill(VALID_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByText('Quick actions').waitFor();
-  await page.getByText('Eman Operator', { exact: true }).waitFor();
-
-  await page.getByLabel('Username').waitFor();
+  await page.waitForFunction(() => {
+    const username = document.querySelector('input[aria-label="Username"]');
+    return username instanceof HTMLInputElement && username.value === '';
+  });
   assert.equal(counters.expiredCatalogReads, 1, 'an expired catalog session should be cleared');
   failNextProductRead = true;
   await page.getByLabel('Username').fill(VALID_LOGIN);
   await page.getByLabel('Password').fill(VALID_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByText('Quick actions').waitFor();
+  await page.getByText('Eman Operator', { exact: true }).waitFor();
   await page.getByText('Playwright Customer', { exact: true }).waitFor();
+  assert.equal(await page.getByText('Other Salesperson Customer', { exact: true }).count(), 0);
   assert.equal(counters.failedProductReads, 1, 'the transient product read should fail once');
+  assert.deepEqual(customerDomains.at(-1), [
+    ['user_id', '=', MOCK_UID],
+    ['active', '=', true],
+  ]);
+  assert.ok(customerFieldRequests.at(-1).includes('user_id'));
 
   await page.getByRole('button', { name: 'New invoice' }).click();
   await page.getByRole('button', { name: /Playwright Customer/ }).click();
