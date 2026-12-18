@@ -1,17 +1,29 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, spacing, tabular } from '@/constants/theme';
-import { totalOwed } from '@/features/invoicing/calc';
 import { useInvoicing } from '@/features/invoicing/store';
 import { formatWhole } from '@/lib/format';
 
 export function HeroStats() {
   const { state } = useInvoicing();
-  const hasCustomerData = state.customersStatus === 'ready' || state.customers.length > 0;
-  const customerBalance = hasCustomerData ? formatWhole(totalOwed(state.customers)) : '—';
+  const hasInvoiceData = state.invoicesStatus === 'ready' || state.invoices.length > 0;
+  const today = localDate();
+  const postedInvoices = state.invoices.filter((invoice) => invoice.state === 'posted');
+  const invoicesToday = postedInvoices.filter((invoice) => invoice.invoiceDate === today).length;
+  const amountOwed = postedInvoices.reduce((total, invoice) => total + invoice.amountResidual, 0);
+  const invoiceValue = hasInvoiceData ? String(invoicesToday) : '—';
+  const owedValue = hasInvoiceData ? formatWhole(amountOwed) : '—';
   const stats = [
-    { value: '—', label: 'Invoices today · sync pending' },
-    { value: '—', label: 'Cash in hand · sync pending' },
-    { value: customerBalance, label: 'Owed to you, SAR' },
+    {
+      value: invoiceValue,
+      label:
+        hasInvoiceData
+          ? 'Invoices today'
+          : state.invoicesStatus === 'error'
+            ? 'Invoices today · unavailable'
+            : 'Invoices today · loading',
+    },
+    { value: '—', label: 'Cash in hand · payment sync pending' },
+    { value: owedValue, label: 'Owed to you, SAR' },
   ];
 
   return (
@@ -24,6 +36,11 @@ export function HeroStats() {
       ))}
     </View>
   );
+}
+
+function localDate(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 const styles = StyleSheet.create({

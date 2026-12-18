@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -13,6 +14,10 @@ const ODOO_URL = `http://127.0.0.1:${ODOO_PORT}`;
 const VALID_LOGIN = 'operator@eman.test';
 const VALID_PASSWORD = randomBytes(24).toString('base64url');
 const MOCK_UID = 17;
+const TODAY_LOCAL = (() => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+})();
 
 const counters = {
   authenticated: 0,
@@ -22,6 +27,7 @@ const counters = {
   destroyed: 0,
   customerReads: 0,
   productReads: 0,
+  invoiceReads: 0,
   expiredCatalogReads: 0,
   failedProductReads: 0,
 };
@@ -75,6 +81,98 @@ const mockPartners = [
     city: false,
     credit: 0,
     total_invoiced: 100,
+  },
+];
+const mockInvoices = [
+  {
+    id: 501,
+    name: 'INV/2025/00501',
+    partner_id: [41, 'Cleared Customer'],
+    invoice_date: TODAY_LOCAL,
+    invoice_date_due: '2025-04-09',
+    amount_total: 250.5,
+    amount_residual: 125.25,
+    state: 'posted',
+    payment_state: 'partial',
+    edi_state: 'sent',
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 502,
+    name: 'INV/2025/00502',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: '2025-03-09',
+    invoice_date_due: '2025-04-08',
+    amount_total: 80,
+    amount_residual: 80,
+    state: 'posted',
+    payment_state: 'not_paid',
+    edi_state: 'to_send',
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 503,
+    name: 'INV/2025/00503',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: '2025-03-08',
+    invoice_date_due: false,
+    amount_total: 120,
+    amount_residual: 120,
+    state: 'posted',
+    payment_state: 'not_paid',
+    edi_state: 'to_send',
+    edi_error_message: 'ZATCA rejected the document.',
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 504,
+    name: 'INV/2025/00504',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: '2025-03-07',
+    invoice_date_due: false,
+    amount_total: 20,
+    amount_residual: 20,
+    state: 'draft',
+    payment_state: false,
+    edi_state: false,
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 505,
+    name: 'INV/2025/00505',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: '2025-03-06',
+    invoice_date_due: false,
+    amount_total: 15,
+    amount_residual: 15,
+    state: 'cancel',
+    payment_state: false,
+    edi_state: false,
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 506,
+    name: 'INV/2025/00506',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: '2025-03-05',
+    invoice_date_due: false,
+    amount_total: 20,
+    amount_residual: 20,
+    state: 'draft',
+    payment_state: false,
+    edi_state: false,
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: 99,
   },
 ];
 const odooServer = createServer(async (request, response) => {
@@ -174,6 +272,24 @@ const odooServer = createServer(async (request, response) => {
         taxes_id: [1],
         barcode: '6281000000093',
       }];
+    }
+  } else if (request.url === '/web/dataset/call_kw/account.move/search_read') {
+    counters.invoiceReads += 1;
+    if (!sessionValid) {
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else {
+      const domain = body.params.args[0];
+      const moveType = domain.find(([field]) => field === 'move_type')?.[2];
+      const userId = domain.find(([field]) => field === 'invoice_user_id')?.[2];
+      result = mockInvoices
+        .filter((invoice) => invoice.move_type === moveType && invoice.invoice_user_id === userId)
+        .map((invoice) =>
+          Object.fromEntries(body.params.kwargs.fields.map((field) => [field, invoice[field]])),
+        );
     }
   } else {
     response.writeHead(404).end();
@@ -331,6 +447,31 @@ try {
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
   await page.getByText('Quick actions').waitFor();
   assert.ok(counters.validInfo > 0, 'the authenticated web cookie should be validated after reload');
+  await page.getByText('Invoices today', { exact: true }).waitFor();
+  const invoiceCountToday = await page
+    .getByText('Invoices today', { exact: true })
+    .evaluate((label) => label.parentElement?.querySelector('[dir="auto"]')?.textContent);
+  const owedAmount = await page
+    .getByText('Owed to you, SAR', { exact: true })
+    .evaluate((label) => label.parentElement?.querySelector('[dir="auto"]')?.textContent);
+  assert.equal(invoiceCountToday, '1');
+  assert.equal(owedAmount, '325');
+  await page.getByRole('tab', { name: 'Invoices' }).click();
+  await page.getByText('INV/2025/00501', { exact: true }).waitFor();
+  await page.getByText('ZATCA Cleared', { exact: true }).waitFor();
+  await page.getByText('ZATCA Error', { exact: true }).waitFor();
+  assert.equal(await page.getByText('ZATCA Pending', { exact: true }).count(), 3);
+  assert.equal(await page.getByText('Posted', { exact: true }).count(), 3);
+  assert.equal(await page.getByText('Draft', { exact: true }).count(), 1);
+  assert.equal(await page.getByText('Cancelled', { exact: true }).count(), 1);
+  assert.equal(await page.getByText('INV/2025/00506', { exact: true }).count(), 0, 'other salesperson invoices must be excluded');
+  const invoiceReadsBeforeRefresh = counters.invoiceReads;
+  await page.getByRole('button', { name: 'Refresh invoices' }).click();
+  const refreshDeadline = Date.now() + 10_000;
+  while (counters.invoiceReads <= invoiceReadsBeforeRefresh && Date.now() < refreshDeadline) {
+    await delay(50);
+  }
+  assert.ok(counters.invoiceReads > invoiceReadsBeforeRefresh, 'manual refresh should fetch invoices again');
 
   await page.getByRole('tab', { name: 'Profile' }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
@@ -354,7 +495,7 @@ try {
   await session.context.close();
 
   assert.deepEqual(browserErrors, [], `browser runtime errors:\n${browserErrors.join('\n')}`);
-  console.log('PASS: missing config, expired-session redirect, live customer/product loading, product retry, keypad-to-review flow, session restore/logout, invalid login; no browser errors.');
+  console.log('PASS: missing config, expired-session redirect, live customer/product/invoice loading, product retry, invoice status refresh, keypad-to-review flow, session restore/logout, invalid login; no browser errors.');
 } catch (error) {
   const body = await debugPage?.locator('body').innerText().catch(() => '');
   console.error(

@@ -1,5 +1,5 @@
 import { useCallback, useRef, type ReactNode } from 'react';
-import { ImageBackground, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ImageBackground, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft } from 'lucide-react-native';
@@ -27,6 +27,8 @@ interface Props {
   withTabBar?: boolean;
   /** Extra bottom room (e.g. for a sticky footer bar) when there is no tab bar. */
   extraBottom?: number;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   /** Hides the account avatar (sign-in screen). */
   hideProfile?: boolean;
 }
@@ -44,6 +46,8 @@ export function HeroSheet({
   overlay,
   withTabBar = true,
   extraBottom,
+  refreshing = false,
+  onRefresh,
   hideProfile = false,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -68,8 +72,18 @@ export function HeroSheet({
         contentContainerStyle={styles.grow}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        bounces={false}
-        overScrollMode="never"
+        bounces={onRefresh !== undefined}
+        overScrollMode={onRefresh ? 'always' : 'never'}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.ink}
+              colors={[colors.ink]}
+            />
+          ) : undefined
+        }
       >
         <ImageBackground
           source={{ uri: image }}

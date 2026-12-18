@@ -1,4 +1,4 @@
-import type { CartLine } from '../../features/invoicing/types';
+import type { CartLine, InvoiceEdiStatus, InvoiceState, InvoiceSummary } from '../../features/invoicing/types';
 import {
   OdooIntegrationError,
   OdooInvoicePostError,
@@ -157,4 +157,122 @@ function localDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+const INVOICE_SEARCH_FIELDS = [
+  'id',
+  'name',
+  'partner_id',
+  'invoice_date',
+  'invoice_date_due',
+  'amount_total',
+  'amount_residual',
+  'state',
+  'payment_state',
+  'edi_state',
+  'edi_error_message',
+];
+const INVOICE_SEARCH_ORDER = 'invoice_date desc, id desc';
+const INVOICE_SEARCH_LIMIT = 50;
+
+export async function fetchInvoices(client: OdooJsonRpcClient): Promise<InvoiceSummary[]> {
+  const domain = [
+    ['move_type', '=', 'out_invoice'],
+    ['invoice_user_id', '=', client.getSessionUid()],
+  ];
+  const records = await client.execute<unknown[]>('account.move', 'search_read', [domain], {
+    fields: INVOICE_SEARCH_FIELDS,
+    order: INVOICE_SEARCH_ORDER,
+    limit: INVOICE_SEARCH_LIMIT,
+  });
+  if (!Array.isArray(records)) {
+    throw new OdooIntegrationError('Odoo returned an invalid invoice list.', 'rpc');
+  }
+  return records.map(mapInvoiceSummary);
+}
+
+function mapInvoiceSummary(value: unknown): InvoiceSummary {
+  const record = invoiceRecord(value);
+  const [partnerId, customerName] = invoicePartner(record.partner_id);
+  const ediState = invoiceOptionalString(record.edi_state, 'EDI state');
+  const ediErrorMessage = invoiceOptionalString(record.edi_error_message, 'EDI error message');
+
+  return {
+    id: invoiceId(record.id),
+    name: invoiceOptionalString(record.name, 'invoice number'),
+    partnerId,
+    customerName,
+    invoiceDate: invoiceDate(record.invoice_date, 'invoice date'),
+    invoiceDateDue: invoiceDate(record.invoice_date_due, 'invoice due date'),
+    amountTotal: invoiceNumber(record.amount_total, 'invoice total'),
+    amountResidual: invoiceNumber(record.amount_residual, 'invoice residual'),
+    state: invoiceState(record.state),
+    paymentState: invoiceOptionalString(record.payment_state, 'payment state'),
+    ediState,
+    ediStatus: invoiceEdiStatus(ediState, ediErrorMessage),
+    ediErrorMessage,
+  };
+}
+
+function invoiceRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new OdooIntegrationError('Odoo returned an invalid invoice record.', 'rpc');
+  }
+  return value as Record<string, unknown>;
+}
+
+function invoiceId(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new OdooIntegrationError('Odoo returned an invalid invoice ID.', 'rpc');
+  }
+  return value;
+}
+
+function invoicePartner(value: unknown): [number, string] {
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    typeof value[0] !== 'number' ||
+    !Number.isSafeInteger(value[0]) ||
+    value[0] <= 0 ||
+    typeof value[1] !== 'string' ||
+    value[1].trim() === ''
+  ) {
+    throw new OdooIntegrationError('Odoo returned an invalid invoice customer.', 'rpc');
+  }
+  return [value[0], value[1]];
+}
+
+function invoiceDate(value: unknown, subject: string): string | null {
+  const date = invoiceOptionalString(value, subject);
+  if (date === null) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new OdooIntegrationError(`Odoo returned an invalid ${subject}.`, 'rpc');
+  }
+  return date;
+}
+
+function invoiceNumber(value: unknown, subject: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new OdooIntegrationError(`Odoo returned an invalid ${subject}.`, 'rpc');
+  }
+  return value;
+}
+
+function invoiceOptionalString(value: unknown, subject: string): string | null {
+  if (value === false || value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new OdooIntegrationError(`Odoo returned an invalid ${subject}.`, 'rpc');
+  }
+  return value;
+}
+
+function invoiceState(value: unknown): InvoiceState {
+  if (value === 'draft' || value === 'posted' || value === 'cancel') return value;
+  throw new OdooIntegrationError('Odoo returned an unsupported invoice state.', 'rpc');
+}
+
+function invoiceEdiStatus(ediState: string | null, errorMessage: string | null): InvoiceEdiStatus {
+  if (errorMessage) return 'error';
+  return ediState === 'sent' ? 'sent' : 'pending';
 }

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type Dispatch, type ReactNode } from 'react';
-import type { CartLine, Customer, PaperWidth, Product, RunOutcome, RunSession } from './types';
+import type { CartLine, Customer, InvoiceSummary, PaperWidth, Product, RunOutcome, RunSession } from './types';
 import type { OdooSession } from '@/services/odoo/config';
 import { getOdooConfig, OdooIntegrationError, OdooSessionExpiredError } from '@/services/odoo/config';
 import { fetchCustomers, fetchProducts } from '@/services/odoo/catalog';
+import { fetchInvoices } from '@/services/odoo/invoices';
 import { OdooJsonRpcClient } from '@/services/odoo/json-rpc';
 import { odooSessionManager } from '@/services/odoo/session-runtime';
 
@@ -24,6 +25,9 @@ interface State {
   products: Product[];
   productsStatus: CatalogStatus;
   productsError: string | null;
+  invoices: InvoiceSummary[];
+  invoicesStatus: CatalogStatus;
+  invoicesError: string | null;
   catalogEpoch: number;
   customerId: string | null;
   pickMode: PickMode;
@@ -43,6 +47,9 @@ type Action =
   | { type: 'productsLoading'; epoch: number }
   | { type: 'productsLoaded'; epoch: number; products: Product[] }
   | { type: 'productsError'; epoch: number; error: string }
+  | { type: 'invoicesLoading'; epoch: number }
+  | { type: 'invoicesLoaded'; epoch: number; invoices: InvoiceSummary[] }
+  | { type: 'invoicesError'; epoch: number; error: string }
   | { type: 'selectCustomer'; id: string }
   | { type: 'setPickMode'; mode: PickMode }
   | { type: 'beginDraft'; kind: Exclude<PickMode, null>; customerId: string }
@@ -77,6 +84,9 @@ const initialState: State = {
   products: [],
   productsStatus: 'idle',
   productsError: null,
+  invoices: [],
+  invoicesStatus: 'idle',
+  invoicesError: null,
   catalogEpoch: 0,
   customerId: null,
   pickMode: null,
@@ -103,6 +113,9 @@ function reducer(state: State, action: Action): State {
         products: [],
         productsStatus: 'idle',
         productsError: null,
+        invoices: [],
+        invoicesStatus: 'idle',
+        invoicesError: null,
         catalogEpoch: state.catalogEpoch + 1,
       };
     case 'authStatus':
@@ -137,6 +150,18 @@ function reducer(state: State, action: Action): State {
     case 'productsError':
       return action.epoch === state.catalogEpoch
         ? { ...state, productsStatus: 'error', productsError: action.error }
+        : state;
+    case 'invoicesLoading':
+      return action.epoch === state.catalogEpoch
+        ? { ...state, invoicesStatus: 'loading', invoicesError: null }
+        : state;
+    case 'invoicesLoaded':
+      return action.epoch === state.catalogEpoch
+        ? { ...state, invoices: action.invoices, invoicesStatus: 'ready', invoicesError: null }
+        : state;
+    case 'invoicesError':
+      return action.epoch === state.catalogEpoch
+        ? { ...state, invoicesStatus: 'error', invoicesError: action.error }
         : state;
     case 'selectCustomer':
       return { ...state, customerId: action.id };
@@ -183,6 +208,7 @@ interface InvoicingContextValue {
   dispatch: Dispatch<Action>;
   refreshCustomers: () => Promise<void>;
   refreshProducts: () => Promise<void>;
+  refreshInvoices: () => Promise<void>;
 }
 
 const InvoicingContext = createContext<InvoicingContextValue | null>(null);
@@ -232,6 +258,27 @@ export function InvoicingProvider({ children }: { children: ReactNode }) {
     }
   }, [state.catalogEpoch, state.signedIn]);
 
+  const refreshInvoices = useCallback(async () => {
+    if (!state.signedIn) return;
+    const epoch = state.catalogEpoch;
+    dispatch({ type: 'invoicesLoading', epoch });
+    try {
+      const client = new OdooJsonRpcClient(getOdooConfig(), odooSessionManager);
+      const invoices = await fetchInvoices(client);
+      dispatch({ type: 'invoicesLoaded', epoch, invoices });
+    } catch (error) {
+      if (error instanceof OdooSessionExpiredError) {
+        dispatch({ type: 'signOut' });
+        return;
+      }
+      dispatch({
+        type: 'invoicesError',
+        epoch,
+        error: error instanceof Error ? error.message : 'Could not load invoices from Odoo.',
+      });
+    }
+  }, [state.catalogEpoch, state.signedIn]);
+
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -262,11 +309,20 @@ export function InvoicingProvider({ children }: { children: ReactNode }) {
     if (!state.signedIn) return;
     if (state.customersStatus === 'idle') void refreshCustomers();
     if (state.productsStatus === 'idle') void refreshProducts();
-  }, [refreshCustomers, refreshProducts, state.customersStatus, state.productsStatus, state.signedIn]);
+    if (state.invoicesStatus === 'idle') void refreshInvoices();
+  }, [
+    refreshCustomers,
+    refreshInvoices,
+    refreshProducts,
+    state.customersStatus,
+    state.invoicesStatus,
+    state.productsStatus,
+    state.signedIn,
+  ]);
 
   const value = useMemo(
-    () => ({ state, dispatch, refreshCustomers, refreshProducts }),
-    [dispatch, refreshCustomers, refreshProducts, state],
+    () => ({ state, dispatch, refreshCustomers, refreshProducts, refreshInvoices }),
+    [dispatch, refreshCustomers, refreshInvoices, refreshProducts, state],
   );
   return <InvoicingContext.Provider value={value}>{children}</InvoicingContext.Provider>;
 }

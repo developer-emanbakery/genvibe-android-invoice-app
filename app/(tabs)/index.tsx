@@ -33,7 +33,7 @@ export default function HomeScreen() {
     >
       <SectionHeader title="Quick actions" />
       <Text style={styles.sampleNotice}>
-        Invoice history and cash totals are not live yet; those figures will appear after account.move sync.
+        Cash totals are pending live Odoo payment sync.
       </Text>
       <QuickActionGrid />
 

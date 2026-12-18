@@ -3,6 +3,25 @@ export interface OpenInvoice {
   amount: number;
 }
 
+export type InvoiceState = 'draft' | 'posted' | 'cancel';
+export type InvoiceEdiStatus = 'sent' | 'pending' | 'error';
+
+export interface InvoiceSummary {
+  id: number;
+  name: string | null;
+  partnerId: number;
+  customerName: string;
+  invoiceDate: string | null;
+  invoiceDateDue: string | null;
+  amountTotal: number;
+  amountResidual: number;
+  state: InvoiceState;
+  paymentState: string | null;
+  ediState: string | null;
+  ediStatus: InvoiceEdiStatus;
+  ediErrorMessage: string | null;
+}
+
 export interface Customer {
   id: string;
   odooId: number;
