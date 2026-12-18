@@ -6,7 +6,7 @@ import { HeroSheet } from '@/components/ui/hero-sheet';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGES } from '@/constants/images';
 import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { INVOICE_HISTORY } from '@/data/mock';
+import { INVOICE_HISTORY } from '@/data/repository';
 import { PeriodChips, type Period } from '@/features/invoicing/period-chips';
 import { archivedSession } from '@/features/invoicing/run';
 import { useInvoicing } from '@/features/invoicing/store';

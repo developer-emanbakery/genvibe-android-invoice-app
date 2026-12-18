@@ -1,11 +1,6 @@
 import type { CashTotals, Customer, InvoiceHistoryItem, Product } from '@/features/invoicing/types';
 
-export const DEMO_USER = {
-  name: 'Suhail',
-  initials: 'SU',
-  email: 'suhail@inv.emanbakeries.com',
-  appVersion: '2.0.0 (build 200)',
-} as const;
+// Transitional fixtures. Runtime screens consume these only through data/repository.ts until Odoo sync is added.
 
 export const CUSTOMERS: Customer[] = [
   {

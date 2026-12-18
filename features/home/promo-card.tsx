@@ -1,18 +1,16 @@
 import { ImageBackground, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowUpRight } from 'lucide-react-native';
 import { colors, radii, shadows, spacing, tabular, type } from '@/constants/theme';
 import { IMAGES } from '@/constants/images';
-import { CUSTOMERS } from '@/data/mock';
+import { CUSTOMERS } from '@/data/repository';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { totalOwed } from '@/features/invoicing/calc';
-import { useInvoicing } from '@/features/invoicing/store';
+import { useToast } from '@/components/ui/toast';
 import { formatSar } from '@/lib/format';
 
 export function PromoCard() {
-  const router = useRouter();
-  const { dispatch } = useInvoicing();
+  const toast = useToast();
   const owing = CUSTOMERS.filter((c) => c.balance > 0).length;
 
   return (
@@ -20,11 +18,10 @@ export function PromoCard() {
       haptic
       scaleTo={0.985}
       accessibilityRole="button"
-      accessibilityLabel="Collect outstanding payments"
+      accessibilityLabel="View sample outstanding payments"
       style={[styles.card, shadows.soft]}
       onPress={() => {
-        dispatch({ type: 'setPickMode', mode: 'payment' });
-        router.push('/customers');
+        toast('Customer payment recording is not integrated with Odoo yet.');
       }}
     >
       <ImageBackground source={{ uri: IMAGES.promo }} resizeMode="cover" style={styles.image} accessibilityIgnoresInvertColors>
@@ -36,9 +33,9 @@ export function PromoCard() {
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.copy}>
-          <Text style={styles.eyebrow}>Collections</Text>
+          <Text style={styles.eyebrow}>Sample collections</Text>
           <Text style={[styles.amount, tabular]}>{formatSar(totalOwed(CUSTOMERS))}</Text>
-          <Text style={styles.sub}>{owing} customers are waiting to settle</Text>
+          <Text style={styles.sub}>{owing} sample customers · payment sync unavailable</Text>
         </View>
         <View style={styles.arrow}>
           <ArrowUpRight size={22} color={colors.black} strokeWidth={1.5} />

@@ -1,43 +1,42 @@
-import { createContext, useContext, useMemo, useReducer, type Dispatch, type ReactNode } from 'react';
-import type { CartLine, DemoScenario, InvoiceProvider, PaperWidth, PaymentDraft, RunOutcome, RunSession } from './types';
+import { createContext, useContext, useEffect, useMemo, useReducer, type Dispatch, type ReactNode } from 'react';
+import type { CartLine, PaperWidth, RunOutcome, RunSession } from './types';
+import type { OdooSession } from '@/services/odoo/config';
+import { getOdooConfig, OdooIntegrationError } from '@/services/odoo/config';
+import { odooSessionManager } from '@/services/odoo/session-runtime';
 
-/** Shared in-memory state for the whole demo flow (no backend). */
+export type AuthStatus = 'restoring' | 'signed_out' | 'signed_in' | 'configuration_error' | 'session_error';
 
 export type PickMode = 'invoice' | 'payment' | null;
 
 interface State {
+  authStatus: AuthStatus;
+  authError: string | null;
   signedIn: boolean;
   username: string | null;
-  provider: InvoiceProvider;
+  name: string | null;
+  companyId: number | null;
   customerId: string | null;
   pickMode: PickMode;
   draftKind: PickMode;
   cart: CartLine[];
-  paid: boolean | null;
-  payment: PaymentDraft;
   run: RunSession | null;
-  scenario: DemoScenario;
   paperWidth: PaperWidth;
 }
 
 type Action =
-  | { type: 'signIn'; provider: InvoiceProvider; username: string }
+  | { type: 'signIn'; session: OdooSession }
+  | { type: 'authStatus'; status: AuthStatus; error?: string | null }
   | { type: 'signOut' }
   | { type: 'selectCustomer'; id: string }
   | { type: 'setPickMode'; mode: PickMode }
   | { type: 'beginDraft'; kind: Exclude<PickMode, null>; customerId: string }
   | { type: 'addLine'; line: CartLine }
   | { type: 'resetDraft' }
-  | { type: 'setPaid'; paid: boolean | null }
-  | { type: 'setPayment'; patch: Partial<PaymentDraft> }
   | { type: 'startRun'; session: RunSession }
   | { type: 'retryRun' }
   | { type: 'setOutcome'; outcome: RunOutcome | null }
   | { type: 'updateRun'; patch: Partial<RunSession> }
-  | { type: 'setScenario'; scenario: DemoScenario }
   | { type: 'setPaperWidth'; width: PaperWidth };
-
-const emptyPayment: PaymentDraft = { amount: 0, type: 'cash', bank: 0, reference: '' };
 
 function emptyDraft() {
   return {
@@ -45,33 +44,46 @@ function emptyDraft() {
     pickMode: null,
     draftKind: null,
     cart: [],
-    paid: null,
-    payment: emptyPayment,
     run: null,
   };
 }
 
 const initialState: State = {
+  authStatus: 'restoring',
+  authError: null,
   signedIn: false,
   username: null,
-  provider: 'demo',
+  name: null,
+  companyId: null,
   customerId: null,
   pickMode: null,
   draftKind: null,
   cart: [],
-  paid: null,
-  payment: emptyPayment,
   run: null,
-  scenario: 'ok',
   paperWidth: 80,
 };
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'signIn':
-      return { ...state, signedIn: true, username: action.username, provider: action.provider };
+      return {
+        ...state,
+        authStatus: 'signed_in',
+        authError: null,
+        signedIn: true,
+        username: action.session.username,
+        name: action.session.name,
+        companyId: action.session.companyId,
+      };
+    case 'authStatus':
+      return {
+        ...state,
+        authStatus: action.status,
+        authError: action.error ?? null,
+        signedIn: action.status === 'signed_in',
+      };
     case 'signOut':
-      return initialState;
+      return { ...initialState, authStatus: 'signed_out' };
     case 'selectCustomer':
       return { ...state, customerId: action.id };
     case 'setPickMode':
@@ -89,19 +101,14 @@ function reducer(state: State, action: Action): State {
       return { ...state, cart: [...state.cart, action.line] };
     case 'resetDraft':
       return { ...state, ...emptyDraft() };
-    case 'setPaid':
-      return { ...state, paid: action.paid };
-    case 'setPayment':
-      return { ...state, payment: { ...state.payment, ...action.patch } };
     case 'startRun':
-      return { ...state, run: action.session, scenario: 'ok' };
+      return { ...state, run: action.session };
     case 'retryRun':
       return state.run
         ? {
             ...state,
             run: {
               ...state.run,
-              scenario: 'ok',
               outcome: null,
               errorMessage: undefined,
               operationUncertain: false,
@@ -112,8 +119,6 @@ function reducer(state: State, action: Action): State {
       return state.run ? { ...state, run: { ...state.run, outcome: action.outcome } } : state;
     case 'updateRun':
       return state.run ? { ...state, run: { ...state.run, ...action.patch } } : state;
-    case 'setScenario':
-      return { ...state, scenario: action.scenario };
     case 'setPaperWidth':
       return { ...state, paperWidth: action.width };
   }
@@ -128,6 +133,31 @@ const InvoicingContext = createContext<InvoicingContextValue | null>(null);
 
 export function InvoicingProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const config = getOdooConfig();
+        const session = await odooSessionManager.restore(config);
+        if (active) {
+          if (session) dispatch({ type: 'signIn', session });
+          else dispatch({ type: 'authStatus', status: 'signed_out' });
+        }
+      } catch (error) {
+        if (!active) return;
+        const configurationError =
+          error instanceof OdooIntegrationError && error.kind === 'configuration';
+        dispatch({
+          type: 'authStatus',
+          status: configurationError ? 'configuration_error' : 'session_error',
+          error: error instanceof Error ? error.message : 'Could not restore the Odoo session.',
+        });
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return <InvoicingContext.Provider value={value}>{children}</InvoicingContext.Provider>;
 }
@@ -143,9 +173,6 @@ export function hasUnsavedDraft(state: State): boolean {
   return (
     state.pickMode !== null ||
     state.draftKind !== null ||
-    state.cart.length > 0 ||
-    state.paid !== null ||
-    state.payment.amount > 0 ||
-    state.payment.reference.trim().length > 0
+    state.cart.length > 0
   );
 }

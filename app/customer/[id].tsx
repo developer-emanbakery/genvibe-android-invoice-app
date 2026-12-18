@@ -1,13 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { CreditCard, FilePlus2, Printer, ReceiptText } from 'lucide-react-native';
+import { CreditCard, FilePlus2, ReceiptText } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { PressableScale } from '@/components/ui/pressable-scale';
-import { useToast } from '@/components/ui/toast';
 import { IMAGES } from '@/constants/images';
-import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/mock';
+import { HIT, colors, fonts, spacing, tabular, type } from '@/constants/theme';
+import { CUSTOMERS } from '@/data/repository';
 import { archivedSession } from '@/features/invoicing/run';
 import { useInvoicing } from '@/features/invoicing/store';
 import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
@@ -16,8 +15,7 @@ import { formatAmount, formatSar } from '@/lib/format';
 export default function CustomerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const toast = useToast();
-  const { state, dispatch } = useInvoicing();
+  const { dispatch } = useInvoicing();
   useDraftLeaveGuard();
   const customer = CUSTOMERS.find((c) => c.id === id);
   if (!customer) return <Redirect href="/customers" />;
@@ -50,14 +48,11 @@ export default function CustomerProfileScreen() {
           }}
         />
         <Button
-          label={state.provider === 'odoo' ? 'Payment setup required' : 'Record payment'}
+          label="Payment setup required"
           Icon={CreditCard}
           variant="outline"
-          disabled={customer.balance <= 0 || state.provider === 'odoo'}
-          onPress={() => {
-            dispatch({ type: 'beginDraft', kind: 'payment', customerId: customer.id });
-            router.push('/payment');
-          }}
+          disabled
+          onPress={() => undefined}
         />
       </View>
 
@@ -84,7 +79,7 @@ export default function CustomerProfileScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.rowTitle}>{inv.number}</Text>
-              <Text style={styles.caption}>Tap to view or print</Text>
+              <Text style={styles.caption}>Sample data · Odoo sync not connected</Text>
             </View>
             <Text style={[styles.amount, tabular]}>{formatAmount(inv.amount)}</Text>
           </PressableScale>
@@ -92,27 +87,9 @@ export default function CustomerProfileScreen() {
       )}
 
       <Text style={[styles.section, styles.sectionGap]} accessibilityRole="header">
-        Recent payments
+        Payment history
       </Text>
-      <View style={styles.row}>
-        <View style={styles.icon}>
-          <CreditCard size={20} color={colors.ink} strokeWidth={1.4} />
-        </View>
-        <View style={styles.flex}>
-          <Text style={styles.rowTitle}>PAY/2208 · Cash</Text>
-          <Text style={styles.caption}>Yesterday</Text>
-        </View>
-        <PressableScale
-          haptic
-          accessibilityRole="button"
-          accessibilityLabel="Print receipt"
-          style={styles.printBtn}
-          onPress={() => toast(`Receipt sent to ${state.paperWidth} mm printer (demo)`)}
-        >
-          <Printer size={16} color={colors.ink} strokeWidth={1.5} />
-          <Text style={styles.printText}>Print</Text>
-        </PressableScale>
-      </View>
+      <Text style={styles.empty}>Payment history will appear after Odoo payment sync is implemented.</Text>
     </HeroSheet>
   );
 }
@@ -131,14 +108,4 @@ const styles = StyleSheet.create({
   rowTitle: { ...type.headline, color: colors.ink },
   caption: { ...type.caption, color: colors.slate, marginTop: 2 },
   amount: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
-  printBtn: {
-    minHeight: HIT,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
-    backgroundColor: colors.mist,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  printText: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink },
 });

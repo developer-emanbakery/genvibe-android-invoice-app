@@ -1,11 +1,11 @@
-import type { CartLine } from '@/features/invoicing/types';
+import type { CartLine } from '../../features/invoicing/types';
 import {
   OdooIntegrationError,
   OdooInvoicePostError,
   type OdooConfig,
-  type OdooCredentials,
-} from './config';
-import { OdooJsonRpcClient } from './json-rpc';
+} from './config.ts';
+import { OdooJsonRpcClient } from './json-rpc.ts';
+import type { OdooSessionManager } from './session-manager.ts';
 
 export interface InvoiceLineMapping {
   productOdooId: number;
@@ -75,14 +75,14 @@ export function buildCustomerInvoicePayload(
 
 export async function createAndPostCustomerInvoice(
   config: OdooConfig,
-  credentials: OdooCredentials,
+  sessions: OdooSessionManager,
   partnerOdooId: number,
   lines: readonly InvoiceLineMapping[],
   onCreated?: (moveId: number) => void,
 ): Promise<PostedInvoice> {
-  const client = new OdooJsonRpcClient(config, credentials);
+  const client = new OdooJsonRpcClient(config, sessions);
   const payload = buildCustomerInvoicePayload(partnerOdooId, lines);
-  const moveId = await client.execute<number>('account.move', 'create', [[payload]]);
+  const moveId = await client.execute<number>('account.move', 'create', [payload]);
   if (!Number.isSafeInteger(moveId) || moveId <= 0) {
     throw new OdooIntegrationError('Odoo returned an invalid invoice record ID.', 'network', true);
   }
@@ -100,13 +100,13 @@ export async function createAndPostCustomerInvoice(
 
 export async function retryPostingCustomerInvoice(
   config: OdooConfig,
-  credentials: OdooCredentials,
+  sessions: OdooSessionManager,
   moveId: number,
 ): Promise<PostedInvoice> {
   if (!Number.isSafeInteger(moveId) || moveId <= 0) {
     throw new OdooIntegrationError('The Odoo invoice ID is invalid.', 'validation');
   }
-  return postAndReadInvoice(new OdooJsonRpcClient(config, credentials), moveId);
+  return postAndReadInvoice(new OdooJsonRpcClient(config, sessions), moveId);
 }
 
 export function mapInvoiceLines(

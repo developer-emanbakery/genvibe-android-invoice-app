@@ -2,7 +2,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, spacing, type } from '@/constants/theme';
-import { DEMO_USER, CUSTOMERS } from '@/data/mock';
+import { CUSTOMERS } from '@/data/repository';
+import { useInvoicing } from '@/features/invoicing/store';
 import { CustomerList } from '@/features/home/customer-list';
 import { HeroStats } from '@/features/home/hero-stats';
 import { PromoCard } from '@/features/home/promo-card';
@@ -20,17 +21,21 @@ function SectionHeader({ title, note }: { title: string; note?: string }) {
 }
 
 export default function HomeScreen() {
+  const { state } = useInvoicing();
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <HeroSheet
       image={IMAGES.hero}
       eyebrow={today}
-      title={DEMO_USER.name}
+      title={state.name ?? 'Your account'}
       titleLight="Welcome back."
       heroFooter={<HeroStats />}
     >
       <SectionHeader title="Quick actions" />
+      <Text style={styles.sampleNotice}>
+        Customer, product, invoice, and cash figures are transitional sample data until Odoo sync is connected.
+      </Text>
       <QuickActionGrid />
 
       <View style={styles.gap} />
@@ -48,4 +53,5 @@ const styles = StyleSheet.create({
   headerTitle: { ...type.title, color: colors.ink },
   headerNote: { ...type.caption, color: colors.slate },
   gap: { height: spacing.xxl },
+  sampleNotice: { ...type.caption, color: colors.slate, marginBottom: spacing.md },
 });

@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+
+const APP_PORT = 8081;
+const ODOO_PORT = 8765;
+const APP_URL = `http://127.0.0.1:${APP_PORT}`;
+const ODOO_URL = `http://127.0.0.1:${ODOO_PORT}`;
+const VALID_LOGIN = 'operator@eman.test';
+const VALID_PASSWORD = randomBytes(24).toString('base64url');
+
+const counters = { authenticated: 0, info: 0, validInfo: 0, invalidInfo: 0, destroyed: 0 };
+const mockRequests = [];
+const odooServer = createServer(async (request, response) => {
+  mockRequests.push(`${request.method} ${request.url} (${request.headers.origin ?? 'no origin'})`);
+  const origin = request.headers.origin ?? '';
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Access-Control-Allow-Credentials', 'true');
+  response.setHeader('Access-Control-Allow-Headers', 'content-type');
+  response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  response.setHeader('Vary', 'Origin');
+  if (request.method === 'OPTIONS') {
+    response.writeHead(204).end();
+    return;
+  }
+  if (request.method !== 'POST') {
+    response.writeHead(404).end();
+    return;
+  }
+
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const rawBody = Buffer.concat(chunks).toString('utf8');
+  if (!rawBody) {
+    console.error(`Empty mock Odoo request: ${request.method} ${request.url}`);
+    response.writeHead(400).end();
+    return;
+  }
+  const body = JSON.parse(rawBody);
+  const sessionValid = request.headers.cookie?.includes('session_id=browser-session') ?? false;
+  let result;
+  if (request.url === '/web/session/authenticate') {
+    counters.authenticated += 1;
+    const { login, password } = body.params;
+    if (login === VALID_LOGIN && password === VALID_PASSWORD) {
+      response.setHeader('Set-Cookie', 'session_id=browser-session; HttpOnly; SameSite=Lax; Path=/');
+      result = { uid: 17, username: login, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] };
+    } else {
+      result = { uid: false };
+    }
+  } else if (request.url === '/web/session/get_session_info') {
+    counters.info += 1;
+    if (sessionValid) counters.validInfo += 1;
+    else counters.invalidInfo += 1;
+    result = sessionValid
+      ? { uid: 17, username: VALID_LOGIN, name: 'Eman Operator', company_id: [4, 'Eman Bakery'] }
+      : { uid: false };
+  } else if (request.url === '/web/session/destroy') {
+    counters.destroyed += 1;
+    response.setHeader('Set-Cookie', 'session_id=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/');
+    result = true;
+  } else {
+    response.writeHead(404).end();
+    return;
+  }
+
+  response.writeHead(200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+});
+
+async function startExpo(configured) {
+  expoOutput = '';
+  const env = { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', BROWSER: 'none' };
+  delete env.EXPO_PUBLIC_ODOO_URL;
+  delete env.EXPO_PUBLIC_ODOO_DATABASE;
+  if (configured) {
+    env.EXPO_PUBLIC_ODOO_URL = ODOO_URL;
+    env.EXPO_PUBLIC_ODOO_DATABASE = 'eman_test';
+  }
+
+  const expoChild = spawn(
+    'node_modules/.bin/expo',
+    ['start', '--web', '--port', String(APP_PORT), '--clear'],
+    { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let output = '';
+  expoChild.stdout.on('data', (data) => {
+    output += data.toString();
+    expoOutput = output;
+  });
+  expoChild.stderr.on('data', (data) => {
+    output += data.toString();
+    expoOutput = output;
+  });
+
+  try {
+    await waitForApp(expoChild, () => output);
+  } catch (error) {
+    await stopExpo(expoChild);
+    throw new Error(`${error.message}\n${output}`);
+  }
+  return expoChild;
+}
+
+async function waitForApp(process, getOutput) {
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    if (process.exitCode !== null) throw new Error(`Expo exited with code ${process.exitCode}`);
+    try {
+      const response = await fetch(APP_URL);
+      if (response.ok) return;
+    } catch {}
+    await delay(500);
+  }
+  throw new Error(`Expo did not become available at ${APP_URL}: ${getOutput()}`);
+}
+
+async function stopExpo(process) {
+  if (process.exitCode !== null) return;
+  process.kill('SIGTERM');
+  await Promise.race([once(process, 'exit'), delay(10_000)]);
+  if (process.exitCode === null) process.kill('SIGKILL');
+}
+
+async function newCheckedPage(browser, errors) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('requestfailed', (request) => browserNetworkFailures.push(`${request.url()}: ${request.failure()?.errorText}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console.error: ${message.text()}`);
+  });
+  return { context, page };
+}
+
+await new Promise((resolve, reject) => {
+  odooServer.once('error', reject);
+  odooServer.listen(ODOO_PORT, '127.0.0.1', resolve);
+});
+
+let browser;
+const browserErrors = [];
+const browserNetworkFailures = [];
+let expoProcess;
+let expoOutput = '';
+let debugPage;
+try {
+  browser = await chromium.launch({ headless: true });
+  expoProcess = await startExpo(false);
+  const missingConfig = await newCheckedPage(browser, browserErrors);
+  debugPage = missingConfig.page;
+  missingConfig.page.setDefaultNavigationTimeout(180_000);
+  missingConfig.page.setDefaultTimeout(30_000);
+  await missingConfig.page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await missingConfig.page.getByText('Odoo is not configured.', { exact: false }).waitFor();
+  assert.equal(await missingConfig.page.getByRole('button', { name: /continue in demo mode/i }).count(), 0);
+  await missingConfig.context.close();
+  await stopExpo(expoProcess);
+
+  expoProcess = await startExpo(true);
+  const session = await newCheckedPage(browser, browserErrors);
+  const { page } = session;
+  debugPage = page;
+  page.setDefaultNavigationTimeout(180_000);
+  page.setDefaultTimeout(30_000);
+  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Username').fill(VALID_LOGIN);
+  await page.getByLabel('Password').fill(VALID_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('Quick actions').waitFor();
+  await page.getByText('Eman Operator', { exact: true }).waitFor();
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByText('Quick actions').waitFor();
+  assert.ok(counters.validInfo > 0, 'the authenticated web cookie should be validated after reload');
+
+  await page.getByRole('tab', { name: 'Profile' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByText('Log out?', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Log Out' }).last().click();
+  await page.getByText('Sign in with your Odoo account').waitFor();
+  assert.equal(counters.destroyed, 1, 'logout should destroy the Odoo session');
+
+  const invalidSessionChecksBeforeReload = counters.invalidInfo;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByText('Sign in with your Odoo account').waitFor();
+  assert.ok(
+    counters.invalidInfo > invalidSessionChecksBeforeReload,
+    'a cleared browser cookie should not restore the logged-out session',
+  );
+
+  await page.getByLabel('Username').fill('wrong@eman.test');
+  await page.getByLabel('Password').fill(randomBytes(24).toString('base64url'));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('Odoo rejected the username or password.').waitFor();
+  await session.context.close();
+
+  assert.deepEqual(browserErrors, [], `browser runtime errors:\n${browserErrors.join('\n')}`);
+  console.log('PASS: missing configuration, no demo login, valid login, reload restore, logout, invalid login; no browser errors.');
+} catch (error) {
+  const body = await debugPage?.locator('body').innerText().catch(() => '');
+  console.error(
+    `Expo output:\n${expoOutput}\nMock requests: ${mockRequests.join('\n')}\nBrowser network failures: ${browserNetworkFailures.join('\n')}\nBrowser errors: ${browserErrors.join('\n')}\nPage text:\n${body}`,
+  );
+  throw error;
+} finally {
+  if (expoProcess) await stopExpo(expoProcess);
+  await browser?.close();
+  await new Promise((resolve) => odooServer.close(resolve));
+}

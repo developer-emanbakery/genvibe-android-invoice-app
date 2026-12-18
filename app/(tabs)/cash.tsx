@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, radii, spacing, tabular, type } from '@/constants/theme';
-import { CASH_BY_PERIOD } from '@/data/mock';
+import { CASH_BY_PERIOD } from '@/data/repository';
 import { PeriodChips, type Period } from '@/features/invoicing/period-chips';
 import { formatSar } from '@/lib/format';
 

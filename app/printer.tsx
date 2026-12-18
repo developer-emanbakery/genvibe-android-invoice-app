@@ -4,7 +4,6 @@ import { Bluetooth, Printer } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { Chip, ChipRow } from '@/components/ui/chip';
 import { HeroSheet } from '@/components/ui/hero-sheet';
-import { useToast } from '@/components/ui/toast';
 import { IMAGES } from '@/constants/images';
 import { colors, radii, spacing, type } from '@/constants/theme';
 import { useInvoicing } from '@/features/invoicing/store';
@@ -14,7 +13,6 @@ const WIDTHS: PaperWidth[] = [58, 70, 80];
 
 export default function PrinterScreen() {
   const router = useRouter();
-  const toast = useToast();
   const { state, dispatch } = useInvoicing();
 
   return (
@@ -34,11 +32,11 @@ export default function PrinterScreen() {
           <Text style={styles.cardTitle}>BT-80 Thermal</Text>
           <View style={styles.status}>
             <Bluetooth size={14} color={colors.onImageMuted} strokeWidth={1.5} />
-            <Text style={styles.cardCaption}>Paired</Text>
+            <Text style={styles.cardCaption}>Not connected</Text>
           </View>
         </View>
       </View>
-      <Text style={styles.help}>Pair new printers in Android Bluetooth settings first.</Text>
+      <Text style={styles.help}>Printer pairing and report printing are not integrated yet.</Text>
 
       <Text style={styles.section} accessibilityRole="header">
         Paper width
@@ -50,7 +48,7 @@ export default function PrinterScreen() {
       </ChipRow>
 
       <View style={styles.cta}>
-        <Button label="Print test page" Icon={Printer} onPress={() => toast(`Test page sent to ${state.paperWidth} mm printer (demo)`)} />
+        <Button label="Print test page" Icon={Printer} disabled onPress={() => undefined} />
       </View>
     </HeroSheet>
   );

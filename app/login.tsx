@@ -1,51 +1,52 @@
-import { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, spacing, type } from '@/constants/theme';
-import { DEMO_USER } from '@/data/mock';
 import { useInvoicing } from '@/features/invoicing/store';
-import { clearOdooCredentials, getOdooConfig, OdooIntegrationError, setOdooCredentials } from '@/services/odoo/config';
+import { getOdooConfig, OdooIntegrationError } from '@/services/odoo/config';
 import { OdooJsonRpcClient } from '@/services/odoo/json-rpc';
+import { odooSessionManager } from '@/services/odoo/session-runtime';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { dispatch } = useInvoicing();
-  const [username, setUsername] = useState<string>(DEMO_USER.email);
-  const [password, setPassword] = useState<string>('demo');
+  const { state, dispatch } = useInvoicing();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const configured = Boolean(process.env.EXPO_PUBLIC_ODOO_URL || process.env.EXPO_PUBLIC_ODOO_DATABASE);
+
+  useEffect(() => {
+    if (state.authStatus === 'signed_in') router.replace('/');
+  }, [router, state.authStatus]);
 
   const signIn = async () => {
     if (submitting) return;
     setSubmitting(true);
     setError('');
     try {
-      const config = getOdooConfig();
-      if (config) {
-        if (!username.trim() || !password) {
-          setError('Enter your Odoo username and password.');
-          return;
-        }
-        const client = new OdooJsonRpcClient(config);
-        const uid = await client.authenticate(username.trim(), password);
-        setOdooCredentials(config, { uid, username: username.trim(), password });
-        dispatch({ type: 'signIn', provider: 'odoo', username: username.trim() });
-      } else {
-        clearOdooCredentials();
-        dispatch({ type: 'signIn', provider: 'demo', username: DEMO_USER.name });
-      }
+      const session = await new OdooJsonRpcClient(getOdooConfig(), odooSessionManager).authenticate(username, password);
+      setPassword('');
+      dispatch({ type: 'signIn', session });
       router.replace('/');
     } catch (reason) {
-      setError(reason instanceof OdooIntegrationError ? reason.message : 'Sign in failed. Please try again.');
+      const message = reason instanceof Error ? reason.message : 'Sign in failed. Please try again.';
+      setError(message);
+      if (reason instanceof OdooIntegrationError && reason.kind === 'configuration') {
+        dispatch({ type: 'authStatus', status: 'configuration_error', error: message });
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  const configurationError =
+    state.authStatus === 'configuration_error'
+      ? state.authError ?? 'Odoo is not configured for this build.'
+      : null;
 
   return (
     <HeroSheet
@@ -57,46 +58,52 @@ export default function LoginScreen() {
       withTabBar={false}
       hideProfile
     >
-      <Text style={styles.lead}>{configured ? 'Sign in with your Odoo account' : 'Sign in to the demo app'}</Text>
-      <Field
-        label="Username"
-        value={username}
-        onChangeText={setUsername}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        editable={!submitting}
-      />
-      <Field
-        label="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        editable={!submitting}
-      />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Button label={submitting ? 'Signing in...' : 'Sign in'} disabled={submitting} onPress={() => void signIn()} />
-      {configured ? (
-        <Button
-          label="Continue in demo mode"
-          variant="outline"
-          disabled={submitting}
-          onPress={() => {
-            clearOdooCredentials();
-            dispatch({ type: 'signIn', provider: 'demo', username: DEMO_USER.name });
-            router.replace('/');
-          }}
-        />
-      ) : null}
-      <Text style={styles.note}>
-        {configured
-          ? 'Odoo credentials are kept in memory only and cleared when you sign out.'
-          : 'Demo prototype: any credentials open the app.'}
-      </Text>
+      {state.authStatus === 'restoring' ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.lead}>Checking your Odoo session…</Text>
+        </View>
+      ) : configurationError ? (
+        <>
+          <Text style={styles.error}>{configurationError}</Text>
+          <Text style={styles.note}>
+            Configure EXPO_PUBLIC_ODOO_URL and EXPO_PUBLIC_ODOO_DATABASE in the build environment, then rebuild the app.
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text style={styles.lead}>Sign in with your Odoo account</Text>
+          {state.authError ? <Text style={styles.error}>{state.authError}</Text> : null}
+          <Field
+            label="Username"
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            editable={!submitting}
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            editable={!submitting}
+          />
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Button
+            label={submitting ? 'Signing in...' : 'Sign in'}
+            disabled={submitting || !username.trim() || !password}
+            onPress={() => void signIn()}
+          />
+          <Text style={styles.note}>Your password is used only to sign in and is never saved on this device.</Text>
+        </>
+      )}
     </HeroSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  loading: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
   lead: { ...type.body, color: colors.muted, marginBottom: spacing.xl },
   error: { ...type.caption, color: colors.danger, marginTop: spacing.md, marginBottom: spacing.md },
   note: { ...type.caption, color: colors.slate, textAlign: 'center', marginTop: spacing.lg },

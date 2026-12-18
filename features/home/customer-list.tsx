@@ -3,7 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/mock';
+import { CUSTOMERS } from '@/data/repository';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useInvoicing } from '@/features/invoicing/store';
 import type { Customer } from '@/features/invoicing/types';

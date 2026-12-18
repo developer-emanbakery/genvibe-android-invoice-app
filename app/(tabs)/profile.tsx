@@ -1,45 +1,70 @@
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { LogOut, Printer } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Chip, ChipRow } from '@/components/ui/chip';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, fonts, radii, spacing, type } from '@/constants/theme';
-import { DEMO_USER } from '@/data/mock';
 import { useInvoicing } from '@/features/invoicing/store';
-import type { DemoScenario } from '@/features/invoicing/types';
-import { clearOdooCredentials } from '@/services/odoo/config';
-
-const SCENARIOS: { id: DemoScenario; label: string }[] = [
-  { id: 'ok', label: 'Success' },
-  { id: 'queue', label: 'Waiting in line' },
-  { id: 'zatca', label: 'ZATCA rejects' },
-  { id: 'pay', label: 'Payment fails' },
-  { id: 'off', label: 'No internet' },
-];
+import { initials } from '@/lib/format';
+import { getOdooConfig } from '@/services/odoo/config';
+import { odooSessionManager } from '@/services/odoo/session-runtime';
+import { useToast } from '@/components/ui/toast';
+import { OdooLogoutError } from '@/services/odoo/session-manager';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { state, dispatch } = useInvoicing();
   const confirm = useConfirmDialog();
+  const toast = useToast();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const displayName = state.name ?? state.username ?? 'Odoo user';
+
+  const signOut = async () => {
+    if (loggingOut) return;
+    const confirmed = await confirm({
+      title: 'Log out?',
+      message: 'Are you sure you want to log out of your account?',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Log Out',
+    });
+    if (!confirmed) return;
+
+    setLoggingOut(true);
+    let logoutWarning: string | null = null;
+    try {
+      await odooSessionManager.destroy(getOdooConfig());
+    } catch (error) {
+      logoutWarning =
+        error instanceof OdooLogoutError && error.localSessionClearFailed
+          ? 'The saved session could not be cleared from this device. Reopen the app and retry sign out.'
+          : 'Signed out on this device, but Odoo could not confirm session revocation.';
+    } finally {
+      dispatch({ type: 'signOut' });
+      router.replace('/login');
+      setLoggingOut(false);
+    }
+    if (logoutWarning) toast(logoutWarning);
+  };
 
   return (
     <HeroSheet
       image={IMAGES.hero}
       heroHeight={220}
       size="md"
-      eyebrow={state.provider === 'odoo' ? 'Connected to Odoo' : DEMO_USER.email}
+      eyebrow="Connected to Odoo"
       title="Profile"
     >
       <View style={styles.user}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{DEMO_USER.initials}</Text>
+          <Text style={styles.avatarText}>{initials(displayName)}</Text>
         </View>
         <View style={styles.flex}>
-          <Text style={styles.name}>{state.username ?? DEMO_USER.name}</Text>
-          <Text style={styles.caption}>App version {DEMO_USER.appVersion}</Text>
+          <Text style={styles.name}>{displayName}</Text>
+          <Text style={styles.caption}>App version {Constants.expoConfig?.version ?? 'unknown'}</Text>
         </View>
       </View>
 
@@ -47,43 +72,13 @@ export default function ProfileScreen() {
         <Button label="Printer settings" Icon={Printer} variant="outline" onPress={() => router.push('/printer')} />
       </View>
 
-      {state.provider === 'demo' ? (
-        <View style={styles.demo}>
-          <Text style={styles.demoTitle}>Demo only: next result</Text>
-          <Text style={styles.caption}>Choose what the next invoice or payment will do.</Text>
-          <View style={styles.chips}>
-            <ChipRow wrap>
-              {SCENARIOS.map((s) => (
-                <Chip
-                  key={s.id}
-                  label={s.label}
-                  selected={state.scenario === s.id}
-                  style={styles.chip}
-                  onPress={() => dispatch({ type: 'setScenario', scenario: s.id })}
-                />
-              ))}
-            </ChipRow>
-          </View>
-        </View>
-      ) : null}
-
       <View style={styles.gap}>
         <Button
-          label="Sign out"
+          label={loggingOut ? 'Logging out...' : 'Log out'}
           Icon={LogOut}
           variant="danger"
-          onPress={async () => {
-            const confirmed = await confirm({
-              title: 'Log out?',
-              message: 'Are you sure you want to log out of your account?',
-              cancelLabel: 'Cancel',
-              confirmLabel: 'Log Out',
-            });
-            if (!confirmed) return;
-            clearOdooCredentials();
-            dispatch({ type: 'signOut' });
-            router.replace('/login');
-          }}
+          disabled={loggingOut}
+          onPress={() => void signOut()}
         />
       </View>
     </HeroSheet>
@@ -98,8 +93,4 @@ const styles = StyleSheet.create({
   name: { ...type.title, color: colors.white },
   caption: { ...type.caption, color: colors.slate, marginTop: 2 },
   gap: { marginTop: spacing.lg },
-  demo: { marginTop: spacing.xl, padding: spacing.lg, borderRadius: radii.card, backgroundColor: colors.mist },
-  demoTitle: { ...type.headline, color: colors.ink },
-  chips: { marginTop: spacing.lg },
-  chip: { flexGrow: 1, flexBasis: '45%', backgroundColor: colors.white },
 });

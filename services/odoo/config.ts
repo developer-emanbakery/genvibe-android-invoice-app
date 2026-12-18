@@ -3,44 +3,67 @@ export interface OdooConfig {
   database: string;
 }
 
-export interface OdooCredentials {
+export interface OdooSession {
   uid: number;
   username: string;
-  password: string;
+  name: string;
+  companyId: number | null;
+  sessionId?: string;
 }
 
-let activeCredentials: OdooCredentials | null = null;
-let activeConfig: OdooConfig | null = null;
+interface OdooEnvironment {
+  EXPO_PUBLIC_ODOO_URL?: string;
+  EXPO_PUBLIC_ODOO_DATABASE?: string;
+}
 
 export class OdooIntegrationError extends Error {
+  readonly kind: 'configuration' | 'authentication' | 'validation' | 'rpc' | 'network' | 'timeout' | 'session';
+  readonly uncertain: boolean;
+
   constructor(
     message: string,
-    readonly kind: 'configuration' | 'authentication' | 'validation' | 'rpc' | 'network' | 'timeout',
-    readonly uncertain = false,
+    kind: 'configuration' | 'authentication' | 'validation' | 'rpc' | 'network' | 'timeout' | 'session',
+    uncertain = false,
   ) {
     super(message);
     this.name = 'OdooIntegrationError';
+    this.kind = kind;
+    this.uncertain = uncertain;
+  }
+}
+
+export class OdooSessionExpiredError extends OdooIntegrationError {
+  constructor(message = 'Your Odoo session has expired. Sign in again to continue.') {
+    super(message, 'session');
+    this.name = 'OdooSessionExpiredError';
   }
 }
 
 export class OdooInvoicePostError extends OdooIntegrationError {
+  readonly moveId: number;
+
   constructor(
-    readonly moveId: number,
+    moveId: number,
     message: string,
     uncertain: boolean,
   ) {
     super(message, 'rpc', uncertain);
     this.name = 'OdooInvoicePostError';
+    this.moveId = moveId;
   }
 }
 
-export function getOdooConfig(): OdooConfig | null {
-  const rawUrl = process.env.EXPO_PUBLIC_ODOO_URL?.trim();
-  const database = process.env.EXPO_PUBLIC_ODOO_DATABASE?.trim();
-  if (!rawUrl && !database) return null;
+export function getOdooConfig(
+  env: OdooEnvironment = {
+    EXPO_PUBLIC_ODOO_URL: process.env.EXPO_PUBLIC_ODOO_URL,
+    EXPO_PUBLIC_ODOO_DATABASE: process.env.EXPO_PUBLIC_ODOO_DATABASE,
+  },
+): OdooConfig {
+  const rawUrl = env.EXPO_PUBLIC_ODOO_URL?.trim();
+  const database = env.EXPO_PUBLIC_ODOO_DATABASE?.trim();
   if (!rawUrl || !database) {
     throw new OdooIntegrationError(
-      'Set both EXPO_PUBLIC_ODOO_URL and EXPO_PUBLIC_ODOO_DATABASE to enable Odoo.',
+      'Odoo is not configured. Set EXPO_PUBLIC_ODOO_URL and EXPO_PUBLIC_ODOO_DATABASE, then rebuild the app.',
       'configuration',
     );
   }
@@ -62,26 +85,4 @@ export function getOdooConfig(): OdooConfig | null {
   const path = url.pathname.replace(/\/+$/, '').replace(/\/jsonrpc$/, '');
   const baseUrl = `${url.origin}${path}`;
   return { baseUrl, database };
-}
-
-export function setOdooCredentials(config: OdooConfig, credentials: OdooCredentials): void {
-  activeConfig = config;
-  activeCredentials = credentials;
-}
-
-export function getOdooCredentials(config: OdooConfig): OdooCredentials {
-  if (
-    !activeCredentials ||
-    !activeConfig ||
-    activeConfig.baseUrl !== config.baseUrl ||
-    activeConfig.database !== config.database
-  ) {
-    throw new OdooIntegrationError('Sign in to Odoo again before creating an invoice.', 'authentication');
-  }
-  return activeCredentials;
-}
-
-export function clearOdooCredentials(): void {
-  activeCredentials = null;
-  activeConfig = null;
 }

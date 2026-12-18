@@ -31,7 +31,6 @@ export interface CartLine {
   price: number;
 }
 
-export type DemoScenario = 'ok' | 'queue' | 'zatca' | 'pay' | 'off';
 export type PaperWidth = 58 | 70 | 80;
 export type PaymentType = 'cash' | 'bank';
 
@@ -51,8 +50,7 @@ export interface CashTotals {
 }
 
 export type RunKind = 'invoice' | 'payment';
-export type RunOutcome = 'ok' | 'zatca' | 'pay' | 'off' | 'create_error' | 'post_error';
-export type InvoiceProvider = 'demo' | 'odoo';
+export type RunOutcome = 'ok' | 'create_error' | 'post_error';
 
 /** One create-invoice / record-payment attempt, shared by the processing and result screens. */
 export interface RunSession {
@@ -60,10 +58,6 @@ export interface RunSession {
   reference: string;
   customerId: string;
   total: number;
-  scenario: DemoScenario;
-  provider: InvoiceProvider;
-  /** Invoice: was it paid in cash now. Payment: always true. */
-  paid: boolean;
   outcome: RunOutcome | null;
   /** True when opened from history (no processing, no payment row). */
   archived: boolean;

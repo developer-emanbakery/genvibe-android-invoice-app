@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { CASH_BY_PERIOD, CUSTOMERS, INVOICE_HISTORY } from '@/data/mock';
+import { CASH_BY_PERIOD, CUSTOMERS, INVOICE_HISTORY } from '@/data/repository';
 import { colors, fonts, spacing, tabular } from '@/constants/theme';
 import { totalOwed } from '@/features/invoicing/calc';
 import { formatWhole } from '@/lib/format';

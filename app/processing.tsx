@@ -15,19 +15,13 @@ import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, motion, radii, spacing, type } from '@/constants/theme';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
-import { buildSteps, failureAt } from '@/features/invoicing/run';
+import { buildSteps } from '@/features/invoicing/run';
 import { DRAFT_DISCARD_CONFIRMATION } from '@/features/invoicing/use-draft-leave-guard';
 import { useInvoicing } from '@/features/invoicing/store';
-import { CUSTOMERS, PRODUCTS } from '@/data/mock';
-import {
-  getOdooConfig,
-  getOdooCredentials,
-  OdooIntegrationError,
-  OdooInvoicePostError,
-} from '@/services/odoo/config';
+import { CUSTOMERS, PRODUCTS } from '@/data/repository';
+import { getOdooConfig, OdooIntegrationError, OdooInvoicePostError, OdooSessionExpiredError } from '@/services/odoo/config';
 import { createAndPostCustomerInvoice, mapInvoiceLines, retryPostingCustomerInvoice } from '@/services/odoo/invoices';
-
-const STEP_MS = 900;
+import { odooSessionManager } from '@/services/odoo/session-runtime';
 
 function Spinner() {
   const rotation = useSharedValue(0);
@@ -50,84 +44,82 @@ export default function ProcessingScreen() {
   const attemptedRun = useRef<string | null>(null);
   const [step, setStep] = useState(0);
 
-  const steps = useMemo(() => (run ? buildSteps(run.kind, run.scenario, run.paid, run.provider) : []), [run]);
+  const steps = useMemo(() => (run ? buildSteps(run.kind) : []), [run]);
 
   useEffect(() => {
     if (!run || run.archived || run.outcome !== null) return;
-    if (run.provider === 'odoo' && run.kind === 'invoice') {
-      if (attemptedRun.current === run.reference) return;
-      attemptedRun.current = run.reference;
-      setStep(0);
-      void (async () => {
-        try {
-          const config = getOdooConfig();
-          if (!config) throw new OdooIntegrationError('Odoo is not configured for this build.', 'configuration');
-          const credentials = getOdooCredentials(config);
-          const customer = CUSTOMERS.find((item) => item.id === run.customerId);
-          if (!customer) throw new OdooIntegrationError('The selected customer could not be found.', 'validation');
-          const productIds = new Map(PRODUCTS.map((product) => [product.id, product.odooId]));
-          const lines = mapInvoiceLines(state.cart, productIds);
-          setStep(run.odooMoveId ? 2 : 1);
-
-          const invoice = run.odooMoveId
-            ? await retryPostingCustomerInvoice(config, credentials, run.odooMoveId)
-            : await createAndPostCustomerInvoice(
-                config,
-                credentials,
-                customer.odooId ?? 0,
-                lines,
-                (moveId) => {
-                  dispatch({ type: 'updateRun', patch: { odooMoveId: moveId } });
-                  setStep(2);
-                },
-              );
-          dispatch({
-            type: 'updateRun',
-            patch: {
-              odooMoveId: invoice.moveId,
-              odooMoveName: invoice.name,
-              reference: invoice.name || run.reference,
-              outcome: 'ok',
-              errorMessage: undefined,
-              operationUncertain: false,
-            },
-          });
-          router.replace('/result');
-        } catch (reason) {
-          const postError = reason instanceof OdooInvoicePostError ? reason : null;
-          const integrationError =
-            reason instanceof OdooIntegrationError
-              ? reason
-              : new OdooIntegrationError('The Odoo invoice request failed.', 'rpc');
-          dispatch({
-            type: 'updateRun',
-            patch: {
-              ...(postError ? { odooMoveId: postError.moveId } : {}),
-              outcome: postError ? 'post_error' : 'create_error',
-              errorMessage: integrationError.message,
-              operationUncertain: integrationError.uncertain,
-            },
-          });
-          router.replace('/result');
-        }
-      })();
+    if (run.kind !== 'invoice') {
+      dispatch({
+        type: 'updateRun',
+        patch: {
+          outcome: 'create_error',
+          errorMessage: 'Customer payment recording is not integrated with Odoo yet.',
+        },
+      });
+      router.replace('/result');
       return;
     }
 
-    const timer = setTimeout(() => {
-      const failure = failureAt(run.kind, run.scenario, run.paid, step);
-      if (failure) {
-        dispatch({ type: 'setOutcome', outcome: failure });
+    if (attemptedRun.current === run.reference) return;
+    attemptedRun.current = run.reference;
+    setStep(0);
+    void (async () => {
+      try {
+        const config = getOdooConfig();
+        const customer = CUSTOMERS.find((item) => item.id === run.customerId);
+        if (!customer) throw new OdooIntegrationError('The selected customer could not be found.', 'validation');
+        const productIds = new Map(PRODUCTS.map((product) => [product.id, product.odooId]));
+        const lines = mapInvoiceLines(state.cart, productIds);
+        setStep(run.odooMoveId ? 2 : 1);
+
+        const invoice = run.odooMoveId
+          ? await retryPostingCustomerInvoice(config, odooSessionManager, run.odooMoveId)
+          : await createAndPostCustomerInvoice(
+              config,
+              odooSessionManager,
+              customer.odooId ?? 0,
+              lines,
+              (moveId) => {
+                dispatch({ type: 'updateRun', patch: { odooMoveId: moveId } });
+                setStep(2);
+              },
+            );
+        dispatch({
+          type: 'updateRun',
+          patch: {
+            odooMoveId: invoice.moveId,
+            odooMoveName: invoice.name,
+            reference: invoice.name || run.reference,
+            outcome: 'ok',
+            errorMessage: undefined,
+            operationUncertain: false,
+          },
+        });
         router.replace('/result');
-      } else if (step + 1 >= steps.length) {
-        dispatch({ type: 'setOutcome', outcome: 'ok' });
+      } catch (reason) {
+        if (reason instanceof OdooSessionExpiredError) {
+          dispatch({ type: 'signOut' });
+          router.replace('/login');
+          return;
+        }
+        const postError = reason instanceof OdooInvoicePostError ? reason : null;
+        const integrationError =
+          reason instanceof OdooIntegrationError
+            ? reason
+            : new OdooIntegrationError('The Odoo invoice request failed.', 'rpc');
+        dispatch({
+          type: 'updateRun',
+          patch: {
+            ...(postError ? { odooMoveId: postError.moveId } : {}),
+            outcome: postError ? 'post_error' : 'create_error',
+            errorMessage: integrationError.message,
+            operationUncertain: integrationError.uncertain,
+          },
+        });
         router.replace('/result');
-      } else {
-        setStep(step + 1);
       }
-    }, STEP_MS);
-    return () => clearTimeout(timer);
-  }, [dispatch, router, run, state.cart, step, steps]);
+    })();
+  }, [dispatch, router, run, state.cart]);
 
   useEffect(() => {
     if (!run) return;

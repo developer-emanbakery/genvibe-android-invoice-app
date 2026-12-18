@@ -1,34 +1,48 @@
-# Odoo 17 invoice integration
+# Odoo 17 session and invoice integration
 
-The app stays in demo mode unless both `EXPO_PUBLIC_ODOO_URL` and
-`EXPO_PUBLIC_ODOO_DATABASE` are configured. Copy `.env.example` to `.env`,
-replace the values, and restart Expo. The URL must use HTTPS except for a local
-development server. These values are public configuration, not secrets.
+The app requires both `EXPO_PUBLIC_ODOO_URL` and `EXPO_PUBLIC_ODOO_DATABASE`.
+Copy `.env.example` to `.env.local` for development and restart
+Expo. Configure the same public values in the EAS build environment for cloud
+builds. The URL must use HTTPS except for a local development server. These
+values identify the Odoo server and database; they are not credentials.
 
-With Odoo configured, the login screen authenticates against Odoo. The username
-and password (an Odoo API key can be used as the password) are held in memory
-only and cleared on sign-out. Do not put an Odoo password, API key, or service
-credential in an `EXPO_PUBLIC_` variable or source file.
+## Session authentication
 
-Before creating an invoice, assign each customer a numeric `odooId` (Odoo
-`res.partner` ID) and each product a numeric `odooId` (Odoo `product.product`
-ID) in the integration data source. The current mock records intentionally do
-not contain real Odoo IDs, so a live invoice fails with a visible mapping error
-until real IDs are supplied. Never substitute made-up IDs.
+The login screen authenticates through `POST /web/session/authenticate`.
+Successful login stores only the session metadata (`uid`, username, name,
+company ID, and a session ID when the native response exposes it) in
+`expo-secure-store`. The user's password is used only for the authentication
+request and is never retained. At startup, the app calls
+`/web/session/get_session_info`; invalid or expired sessions are cleared and
+the user is returned to login. Logout calls `/web/session/destroy` on a
+best-effort basis and always clears local session metadata.
 
-The invoice request creates an `account.move` with only `move_type`,
-`partner_id`, `invoice_date`, and `invoice_line_ids`. Each invoice line contains
-only `product_id`, `quantity`, and `price_unit`. Odoo computes taxes and other
-automatic fields. After create, the client checks the move state, calls
-`action_post`, and verifies that the move is posted. A failed post can be
-retried against its saved move ID without creating a duplicate invoice. If the
-create request times out or loses its response, the app does not automatically
-retry; verify in Odoo first to avoid duplicates.
+`expo-secure-store` is available on Android and iOS, not web. On web, the app
+does not write session data to browser storage. It relies on Odoo's
+server-issued HttpOnly session cookie, sent using credentialed requests, and
+validates that cookie again after reload. A cross-origin web deployment must
+allow credentialed requests from the app origin.
 
-This client-side JSON-RPC integration is suitable for controlled evaluation
-with a dedicated, minimally privileged Odoo user. Mobile app binaries cannot
-keep Odoo credentials secret from a determined device owner. For production
-deployment with broader access, put Odoo credentials and JSON-RPC calls behind
-an authenticated server-side gateway, and have the app authenticate to that
-gateway instead. This integration creates and posts invoices only; payment
-registration is not performed.
+## Invoice flow and current data boundary
+
+Invoice calls use the authenticated Odoo web-session endpoints and the exact
+mapped `account.move` fields: `move_type`, `partner_id`, `invoice_date`, and
+`invoice_line_ids`; each line contains `product_id`, `quantity`, and
+`price_unit`. Odoo computes taxes and other automatic fields. The app checks
+the created invoice, calls `action_post`, and verifies that the move is posted.
+A failed post can be retried against the saved Odoo move ID without creating a
+second invoice. If invoice creation times out or loses its response, the app
+does not retry automatically; verify in Odoo first to avoid duplicates.
+
+Customer, product, invoice-history, and cash screens currently read
+transitional fixtures through `data/repository.ts`. Those records are clearly
+identified as sample data and do not contain real Odoo IDs. Invoice submission
+is disabled until customer and product synchronization supplies valid IDs.
+Customer payment registration, printing, and PDF/report delivery are not
+implemented in this integration.
+
+Direct client access to Odoo is intended for a controlled deployment with
+least-privilege Odoo users and appropriate server-side access controls. A
+mobile application cannot make an authenticated session inaccessible to a
+device owner or a compromised device. Review Odoo permissions and deployment
+requirements before commercial rollout.

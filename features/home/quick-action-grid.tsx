@@ -36,7 +36,7 @@ const ACTIONS: ActionDef[] = [
 
 export function QuickActionGrid() {
   const router = useRouter();
-  const { state, dispatch } = useInvoicing();
+  const { dispatch } = useInvoicing();
   const toast = useToast();
 
   return (
@@ -49,7 +49,7 @@ export function QuickActionGrid() {
           accessibilityLabel={label}
           style={styles.item}
           onPress={() => {
-            if (pick === 'payment' && state.provider === 'odoo') {
+            if (pick === 'payment') {
               toast('Customer payment recording is not integrated with Odoo yet.');
               return;
             }

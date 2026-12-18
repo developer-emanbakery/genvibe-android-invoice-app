@@ -8,7 +8,7 @@ import { HeroSheet } from '@/components/ui/hero-sheet';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGES } from '@/constants/images';
 import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS, PRODUCTS } from '@/data/mock';
+import { CUSTOMERS, PRODUCTS } from '@/data/repository';
 import { calcTotals } from '@/features/invoicing/calc';
 import { KeypadSheet } from '@/features/invoicing/keypad-sheet';
 import { useInvoicing } from '@/features/invoicing/store';

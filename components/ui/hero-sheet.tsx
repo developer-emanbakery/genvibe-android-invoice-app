@@ -6,7 +6,8 @@ import { ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
 import { HIT, colors, fonts, motion, radii, shadows, spacing, type } from '@/constants/theme';
-import { DEMO_USER } from '@/data/mock';
+import { useInvoicing } from '@/features/invoicing/store';
+import { initials } from '@/lib/format';
 import { PressableScale } from './pressable-scale';
 
 interface Props {
@@ -26,7 +27,7 @@ interface Props {
   withTabBar?: boolean;
   /** Extra bottom room (e.g. for a sticky footer bar) when there is no tab bar. */
   extraBottom?: number;
-  /** Hides the demo pill + avatar (sign-in screen). */
+  /** Hides the account avatar (sign-in screen). */
   hideProfile?: boolean;
 }
 
@@ -47,6 +48,7 @@ export function HeroSheet({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { state } = useInvoicing();
   const scrollRef = useRef<ScrollView>(null);
   const totalHero = heroHeight + insets.top;
   const titleStyle = size === 'lg' ? type.display : type.displayMd;
@@ -99,12 +101,9 @@ export function HeroSheet({
               </Text>
             )}
             <View style={styles.topRight}>
-              <View style={styles.demoPill}>
-                <Text style={styles.demoText}>DEMO</Text>
-              </View>
-              {hideProfile ? null : (
-                <View style={styles.avatar} accessible accessibilityLabel={`Signed in as ${DEMO_USER.name}`}>
-                  <Text style={styles.avatarText}>{DEMO_USER.initials}</Text>
+              {hideProfile || !state.name && !state.username ? null : (
+                <View style={styles.avatar} accessible accessibilityLabel={`Signed in as ${state.name ?? state.username}`}>
+                  <Text style={styles.avatarText}>{initials(state.name ?? state.username ?? '')}</Text>
                 </View>
               )}
             </View>
@@ -158,14 +157,6 @@ const styles = StyleSheet.create({
     color: colors.onImage,
   },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  demoPill: {
-    paddingHorizontal: 10,
-    height: 26,
-    borderRadius: radii.pill,
-    justifyContent: 'center',
-    backgroundColor: colors.onImageFaint,
-  },
-  demoText: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 1.2, color: colors.onImage },
   avatar: {
     width: HIT,
     height: HIT,
