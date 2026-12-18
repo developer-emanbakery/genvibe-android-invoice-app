@@ -2,7 +2,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, spacing, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/repository';
 import { useInvoicing } from '@/features/invoicing/store';
 import { CustomerList } from '@/features/home/customer-list';
 import { HeroStats } from '@/features/home/hero-stats';
@@ -34,7 +33,7 @@ export default function HomeScreen() {
     >
       <SectionHeader title="Quick actions" />
       <Text style={styles.sampleNotice}>
-        Customer, product, invoice, and cash figures are transitional sample data until Odoo sync is connected.
+        Invoice history and cash totals are not live yet; those figures will appear after account.move sync.
       </Text>
       <QuickActionGrid />
 
@@ -42,7 +41,18 @@ export default function HomeScreen() {
       <PromoCard />
 
       <View style={styles.gap} />
-      <SectionHeader title="My customers" note={`${CUSTOMERS.length} accounts`} />
+      <SectionHeader
+        title="My customers"
+        note={
+          state.customersStatus === 'ready'
+            ? `${state.customers.length} accounts`
+            : state.customersStatus === 'loading'
+              ? 'Loading…'
+              : state.customersStatus === 'error'
+                ? 'Unavailable'
+                : undefined
+        }
+      />
       <CustomerList />
     </HeroSheet>
   );

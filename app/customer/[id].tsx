@@ -1,23 +1,49 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { CreditCard, FilePlus2, ReceiptText } from 'lucide-react-native';
+import { CreditCard, FilePlus2 } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
 import { HeroSheet } from '@/components/ui/hero-sheet';
-import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGES } from '@/constants/images';
-import { HIT, colors, fonts, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/repository';
-import { archivedSession } from '@/features/invoicing/run';
+import { colors, spacing, tabular, type } from '@/constants/theme';
 import { useInvoicing } from '@/features/invoicing/store';
 import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
-import { formatAmount, formatSar } from '@/lib/format';
+import { formatSar } from '@/lib/format';
 
 export default function CustomerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { dispatch } = useInvoicing();
+  const { state, dispatch, refreshCustomers } = useInvoicing();
   useDraftLeaveGuard();
-  const customer = CUSTOMERS.find((c) => c.id === id);
+  const customer = state.customers.find((c) => c.id === id);
+  if (state.authStatus === 'restoring') {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Customer" withTabBar={false}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.empty}>Restoring your Odoo session…</Text>
+        </View>
+      </HeroSheet>
+    );
+  }
+  if (!state.signedIn) return <Redirect href="/login" />;
+  if (!customer && (state.customersStatus === 'idle' || state.customersStatus === 'loading')) {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Customer" withTabBar={false}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.empty}>Loading customer from Odoo…</Text>
+        </View>
+      </HeroSheet>
+    );
+  }
+  if (!customer && state.customersStatus === 'error') {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Customer unavailable" withTabBar={false}>
+        <Text style={styles.empty}>{state.customersError}</Text>
+        <Button label="Retry customer sync" variant="outline" onPress={() => void refreshCustomers()} />
+      </HeroSheet>
+    );
+  }
   if (!customer) return <Redirect href="/customers" />;
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -27,7 +53,7 @@ export default function CustomerProfileScreen() {
       image={IMAGES.hero}
       heroHeight={290}
       size="md"
-      eyebrow={`VAT ${customer.vat}`}
+      eyebrow={`VAT ${customer.vat || '—'}`}
       title={customer.name}
       withTabBar={false}
       onBack={back}
@@ -57,34 +83,21 @@ export default function CustomerProfileScreen() {
       </View>
 
       <Text style={styles.section} accessibilityRole="header">
+        Customer details
+      </Text>
+      <View style={styles.details}>
+        <Text style={styles.detail}>Phone: {customer.phone ?? customer.mobile ?? 'Not provided'}</Text>
+        <Text style={styles.detail}>Email: {customer.email ?? 'Not provided'}</Text>
+        <Text style={styles.detail}>
+          Address: {[customer.street, customer.city].filter(Boolean).join(', ') || 'Not provided'}
+        </Text>
+        <Text style={styles.detail}>Total invoiced: {formatSar(customer.totalInvoiced)}</Text>
+      </View>
+
+      <Text style={styles.section} accessibilityRole="header">
         Open invoices
       </Text>
-      {customer.openInvoices.length === 0 ? (
-        <Text style={styles.empty}>No open invoices.</Text>
-      ) : (
-        customer.openInvoices.map((inv, i) => (
-          <PressableScale
-            key={inv.number}
-            scaleTo={0.985}
-            accessibilityRole="button"
-            accessibilityLabel={`Invoice ${inv.number}, ${formatSar(inv.amount)}. Tap to view or print`}
-            style={[styles.row, i > 0 && styles.divider]}
-            onPress={() => {
-              dispatch({ type: 'startRun', session: archivedSession(inv.number, customer.id, inv.amount) });
-              router.push('/result');
-            }}
-          >
-            <View style={styles.icon}>
-              <ReceiptText size={20} color={colors.ink} strokeWidth={1.4} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.rowTitle}>{inv.number}</Text>
-              <Text style={styles.caption}>Sample data · Odoo sync not connected</Text>
-            </View>
-            <Text style={[styles.amount, tabular]}>{formatAmount(inv.amount)}</Text>
-          </PressableScale>
-        ))
-      )}
+      <Text style={styles.empty}>Invoice-level details will appear after account.move sync.</Text>
 
       <Text style={[styles.section, styles.sectionGap]} accessibilityRole="header">
         Payment history
@@ -102,10 +115,7 @@ const styles = StyleSheet.create({
   section: { ...type.title, color: colors.ink, marginTop: spacing.xxl, marginBottom: spacing.sm },
   sectionGap: { marginTop: spacing.xxxl },
   empty: { ...type.body, color: colors.muted, paddingVertical: spacing.md },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72, paddingVertical: spacing.sm },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  icon: { width: HIT + 4, height: HIT + 4, borderRadius: (HIT + 4) / 2, backgroundColor: colors.mist, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { ...type.headline, color: colors.ink },
-  caption: { ...type.caption, color: colors.slate, marginTop: 2 },
-  amount: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
+  loading: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
+  details: { gap: spacing.sm, backgroundColor: colors.mist, borderRadius: spacing.lg, padding: spacing.lg },
+  detail: { ...type.body, color: colors.muted },
 });

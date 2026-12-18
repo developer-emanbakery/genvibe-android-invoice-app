@@ -5,21 +5,31 @@ export interface OpenInvoice {
 
 export interface Customer {
   id: string;
-  odooId?: number;
+  odooId: number;
   name: string;
   vat: string;
+  phone: string | null;
+  mobile: string | null;
+  email: string | null;
+  street: string | null;
+  city: string | null;
+  credit: number;
+  totalInvoiced: number;
   /** Balance owed, in SAR. */
   balance: number;
-  /** Listed newest first (as shown to the rep). */
-  openInvoices: OpenInvoice[];
 }
 
 export interface Product {
   id: string;
-  odooId?: number;
+  odooId: number;
   name: string;
+  defaultCode: string | null;
   /** Price-per-unit cap in SAR. */
   maxPrice: number;
+  uomId: number | null;
+  uomName: string | null;
+  taxesIds: number[];
+  barcode: string | null;
   /** Whether quantity may be fractional (sold by kg). */
   allowDecimalQty: boolean;
 }

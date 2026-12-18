@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/repository';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { useInvoicing } from '@/features/invoicing/store';
 import type { Customer } from '@/features/invoicing/types';
@@ -11,18 +10,42 @@ import { formatSar, initials } from '@/lib/format';
 
 export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => void }) {
   const router = useRouter();
-  const { dispatch } = useInvoicing();
+  const { state, dispatch, refreshCustomers } = useInvoicing();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const searchTerm = query.trim();
+  const loading = state.customersStatus === 'idle' || state.customersStatus === 'loading';
 
   const results = useMemo(
-    () => CUSTOMERS.filter((c) => c.name.toLowerCase().includes(searchTerm.toLowerCase())),
-    [searchTerm],
+    () => state.customers.filter((c) => c.name.toLowerCase().includes(searchTerm.toLowerCase())),
+    [searchTerm, state.customers],
   );
 
   return (
     <View>
+      {loading && state.customers.length === 0 ? (
+        <View style={styles.status}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.statusText}>Loading customers from Odoo…</Text>
+        </View>
+      ) : null}
+      {loading && state.customers.length > 0 ? (
+        <Text style={styles.statusText}>Refreshing Odoo customer data…</Text>
+      ) : null}
+      {state.customersStatus === 'error' ? (
+        <View style={styles.errorState}>
+          <Text style={styles.errorText}>{state.customersError}</Text>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Retry customer sync"
+            onPress={() => void refreshCustomers()}
+            style={styles.retry}
+          >
+            <Text style={styles.retryText}>Retry</Text>
+          </PressableScale>
+        </View>
+      ) : null}
+
       <View style={[styles.search, focused && styles.searchFocused]}>
         <Search size={20} color={colors.slate} strokeWidth={1.5} />
         <TextInput
@@ -37,9 +60,9 @@ export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => 
         />
       </View>
 
-      {CUSTOMERS.length === 0 ? (
-        <Text style={styles.empty}>No customers are available yet.</Text>
-      ) : results.length === 0 ? (
+      {state.customersStatus === 'ready' && state.customers.length === 0 ? (
+        <Text style={styles.empty}>No customers were found in Odoo.</Text>
+      ) : state.customers.length === 0 && state.customersStatus !== 'ready' ? null : results.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.empty}>No customers match “{searchTerm}”.</Text>
           <PressableScale
@@ -75,7 +98,7 @@ export function CustomerList({ onSelect }: { onSelect?: (customer: Customer) => 
               <Text style={styles.name} numberOfLines={1}>
                 {customer.name}
               </Text>
-              <Text style={[styles.vat, tabular]}>VAT {customer.vat}</Text>
+              <Text style={[styles.vat, tabular]}>VAT {customer.vat || '—'}</Text>
             </View>
             <View style={styles.right}>
               {customer.balance > 0 ? <Text style={[styles.balance, tabular]}>{formatSar(customer.balance)}</Text> : null}
@@ -109,6 +132,12 @@ const styles = StyleSheet.create({
   searchFocused: { borderColor: colors.ink, backgroundColor: colors.white },
   input: { flex: 1, height: 52, fontFamily: fonts.regular, fontSize: 16, color: colors.ink, outlineWidth: 0 },
   empty: { ...type.body, color: colors.muted, paddingVertical: spacing.xl },
+  status: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  statusText: { ...type.caption, color: colors.slate, paddingVertical: spacing.sm },
+  errorState: { paddingVertical: spacing.md },
+  errorText: { ...type.caption, color: colors.danger },
+  retry: { alignSelf: 'flex-start', minHeight: HIT, justifyContent: 'center', paddingHorizontal: spacing.md },
+  retryText: { ...type.bodyMedium, color: colors.ink, textDecorationLine: 'underline' },
   emptyState: { alignItems: 'flex-start' },
   clearSearch: { minHeight: HIT, justifyContent: 'center', paddingHorizontal: spacing.md },
   clearSearchText: { ...type.bodyMedium, color: colors.ink, textDecorationLine: 'underline' },

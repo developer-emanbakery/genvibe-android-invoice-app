@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS } from '@/data/repository';
 import { hasUnsavedDraft, useInvoicing } from '@/features/invoicing/store';
 import { DRAFT_DISCARD_CONFIRMATION, useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 import { useConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -37,7 +36,7 @@ export default function ResultScreen() {
   });
   if (!run) return <Redirect href="/" />;
 
-  const customer = CUSTOMERS.find((c) => c.id === run.customerId);
+  const customer = state.customers.find((c) => c.id === run.customerId);
   const name = customer?.name ?? 'Customer';
   const outcome = run.outcome ?? 'ok';
   const odooCreateFailed = outcome === 'create_error';

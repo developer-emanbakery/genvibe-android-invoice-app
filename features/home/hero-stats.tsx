@@ -1,14 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { CASH_BY_PERIOD, CUSTOMERS, INVOICE_HISTORY } from '@/data/repository';
 import { colors, fonts, spacing, tabular } from '@/constants/theme';
 import { totalOwed } from '@/features/invoicing/calc';
+import { useInvoicing } from '@/features/invoicing/store';
 import { formatWhole } from '@/lib/format';
 
 export function HeroStats() {
+  const { state } = useInvoicing();
+  const hasCustomerData = state.customersStatus === 'ready' || state.customers.length > 0;
+  const customerBalance = hasCustomerData ? formatWhole(totalOwed(state.customers)) : '—';
   const stats = [
-    { value: String(INVOICE_HISTORY.filter((invoice) => invoice.period === 'today').length), label: 'Invoices today' },
-    { value: formatWhole(CASH_BY_PERIOD.today.cash), label: 'Cash in hand, SAR' },
-    { value: formatWhole(totalOwed(CUSTOMERS)), label: 'Owed to you, SAR' },
+    { value: '—', label: 'Invoices today · sync pending' },
+    { value: '—', label: 'Cash in hand · sync pending' },
+    { value: customerBalance, label: 'Owed to you, SAR' },
   ];
 
   return (

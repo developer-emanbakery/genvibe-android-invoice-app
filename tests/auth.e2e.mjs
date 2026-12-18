@@ -13,8 +13,20 @@ const ODOO_URL = `http://127.0.0.1:${ODOO_PORT}`;
 const VALID_LOGIN = 'operator@eman.test';
 const VALID_PASSWORD = randomBytes(24).toString('base64url');
 
-const counters = { authenticated: 0, info: 0, validInfo: 0, invalidInfo: 0, destroyed: 0 };
+const counters = {
+  authenticated: 0,
+  info: 0,
+  validInfo: 0,
+  invalidInfo: 0,
+  destroyed: 0,
+  customerReads: 0,
+  productReads: 0,
+  expiredCatalogReads: 0,
+  failedProductReads: 0,
+};
 const mockRequests = [];
+let expireNextCustomerRead = true;
+let failNextProductRead = false;
 const odooServer = createServer(async (request, response) => {
   mockRequests.push(`${request.method} ${request.url} (${request.headers.origin ?? 'no origin'})`);
   const origin = request.headers.origin ?? '';
@@ -43,6 +55,7 @@ const odooServer = createServer(async (request, response) => {
   const body = JSON.parse(rawBody);
   const sessionValid = request.headers.cookie?.includes('session_id=browser-session') ?? false;
   let result;
+  let rpcError;
   if (request.url === '/web/session/authenticate') {
     counters.authenticated += 1;
     const { login, password } = body.params;
@@ -63,24 +76,81 @@ const odooServer = createServer(async (request, response) => {
     counters.destroyed += 1;
     response.setHeader('Set-Cookie', 'session_id=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/');
     result = true;
+  } else if (request.url === '/web/dataset/call_kw/res.partner/search_read') {
+    counters.customerReads += 1;
+    if (!sessionValid || expireNextCustomerRead) {
+      expireNextCustomerRead = false;
+      counters.expiredCatalogReads += 1;
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else {
+      result = [{
+        id: 41,
+        name: 'Playwright Customer',
+        phone: '+966 11 123 4567',
+        mobile: false,
+        email: 'accounts@example.test',
+        vat: '300123456700003',
+        street: 'Main Road',
+        city: 'Riyadh',
+        credit: 125.75,
+        total_invoiced: 2400,
+      }];
+    }
+  } else if (request.url === '/web/dataset/call_kw/product.product/search_read') {
+    counters.productReads += 1;
+    if (!sessionValid) {
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else if (failNextProductRead) {
+      failNextProductRead = false;
+      counters.failedProductReads += 1;
+      rpcError = {
+        code: 200,
+        message: 'Temporary catalog failure',
+        data: { name: 'odoo.exceptions.AccessError', message: 'Temporary product catalog failure.' },
+      };
+    } else {
+      result = [{
+        id: 93,
+        name: 'Playwright Flour',
+        default_code: 'FLOUR-01',
+        list_price: 10,
+        uom_id: [6, 'kg'],
+        taxes_id: [1],
+        barcode: '6281000000093',
+      }];
+    }
   } else {
     response.writeHead(404).end();
     return;
   }
 
   response.writeHead(200, { 'Content-Type': 'application/json' });
-  response.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+  response.end(JSON.stringify({
+    jsonrpc: '2.0',
+    id: body.id,
+    ...(rpcError ? { error: rpcError } : { result }),
+  }));
 });
 
 async function startExpo(configured) {
   expoOutput = '';
-  const env = { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', BROWSER: 'none' };
-  delete env.EXPO_PUBLIC_ODOO_URL;
-  delete env.EXPO_PUBLIC_ODOO_DATABASE;
-  if (configured) {
-    env.EXPO_PUBLIC_ODOO_URL = ODOO_URL;
-    env.EXPO_PUBLIC_ODOO_DATABASE = 'eman_test';
-  }
+  const env = {
+    ...process.env,
+    CI: '1',
+    EXPO_NO_DOTENV: '1',
+    EXPO_NO_TELEMETRY: '1',
+    BROWSER: 'none',
+  };
+  env.EXPO_PUBLIC_ODOO_URL = configured ? ODOO_URL : '';
+  env.EXPO_PUBLIC_ODOO_DATABASE = configured ? 'eman_test' : '';
 
   const expoChild = spawn(
     'node_modules/.bin/expo',
@@ -174,7 +244,36 @@ try {
   await page.getByText('Quick actions').waitFor();
   await page.getByText('Eman Operator', { exact: true }).waitFor();
 
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Username').waitFor();
+  assert.equal(counters.expiredCatalogReads, 1, 'an expired catalog session should be cleared');
+  failNextProductRead = true;
+  await page.getByLabel('Username').fill(VALID_LOGIN);
+  await page.getByLabel('Password').fill(VALID_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('Quick actions').waitFor();
+  await page.getByText('Playwright Customer', { exact: true }).waitFor();
+  assert.equal(counters.failedProductReads, 1, 'the transient product read should fail once');
+
+  await page.getByRole('button', { name: 'New invoice' }).click();
+  await page.getByRole('button', { name: /Playwright Customer/ }).click();
+  await page.getByText('Temporary product catalog failure').waitFor();
+  await page.getByRole('button', { name: 'Retry product sync' }).click();
+  await page.getByRole('button', { name: /Playwright Flour/ }).click();
+  await page.getByRole('button', { name: '2' }).click();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: '4' }).click();
+  await page.getByRole('button', { name: 'Decimal point' }).click();
+  await page.getByRole('button', { name: '5' }).click();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByRole('button', { name: 'Finish and continue' }).click();
+  await page.getByText('Review invoice', { exact: true }).waitFor();
+  assert.ok(counters.customerReads >= 2, 'the app should load customer records from Odoo');
+  assert.ok(counters.productReads >= 2, 'the app should load and retry the product catalog');
+  const catalogRequests = mockRequests.filter((entry) => entry.includes('/web/dataset/call_kw/'));
+  assert.ok(catalogRequests.some((entry) => entry.includes('res.partner/search_read')));
+  assert.ok(catalogRequests.some((entry) => entry.includes('product.product/search_read')));
+
+  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
   await page.getByText('Quick actions').waitFor();
   assert.ok(counters.validInfo > 0, 'the authenticated web cookie should be validated after reload');
 
@@ -200,7 +299,7 @@ try {
   await session.context.close();
 
   assert.deepEqual(browserErrors, [], `browser runtime errors:\n${browserErrors.join('\n')}`);
-  console.log('PASS: missing configuration, no demo login, valid login, reload restore, logout, invalid login; no browser errors.');
+  console.log('PASS: missing config, expired-session redirect, live customer/product loading, product retry, keypad-to-review flow, session restore/logout, invalid login; no browser errors.');
 } catch (error) {
   const body = await debugPage?.locator('body').innerText().catch(() => '');
   console.error(

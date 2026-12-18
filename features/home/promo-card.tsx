@@ -3,22 +3,24 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowUpRight } from 'lucide-react-native';
 import { colors, radii, shadows, spacing, tabular, type } from '@/constants/theme';
 import { IMAGES } from '@/constants/images';
-import { CUSTOMERS } from '@/data/repository';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { totalOwed } from '@/features/invoicing/calc';
+import { useInvoicing } from '@/features/invoicing/store';
 import { useToast } from '@/components/ui/toast';
 import { formatSar } from '@/lib/format';
 
 export function PromoCard() {
   const toast = useToast();
-  const owing = CUSTOMERS.filter((c) => c.balance > 0).length;
+  const { state } = useInvoicing();
+  const owing = state.customers.filter((customer) => customer.balance > 0).length;
+  const hasCustomerData = state.customersStatus === 'ready' || state.customers.length > 0;
 
   return (
     <PressableScale
       haptic
       scaleTo={0.985}
       accessibilityRole="button"
-      accessibilityLabel="View sample outstanding payments"
+      accessibilityLabel="View outstanding customer balances"
       style={[styles.card, shadows.soft]}
       onPress={() => {
         toast('Customer payment recording is not integrated with Odoo yet.');
@@ -33,9 +35,17 @@ export function PromoCard() {
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.copy}>
-          <Text style={styles.eyebrow}>Sample collections</Text>
-          <Text style={[styles.amount, tabular]}>{formatSar(totalOwed(CUSTOMERS))}</Text>
-          <Text style={styles.sub}>{owing} sample customers · payment sync unavailable</Text>
+          <Text style={styles.eyebrow}>Outstanding balances</Text>
+          <Text style={[styles.amount, tabular]}>{hasCustomerData ? formatSar(totalOwed(state.customers)) : '—'}</Text>
+          <Text style={styles.sub}>
+            {state.customersStatus === 'error' && hasCustomerData
+              ? 'Could not refresh · showing last loaded balances'
+              : state.customersStatus === 'ready'
+              ? `${owing} customers owing · payment sync unavailable`
+              : state.customersStatus === 'error'
+                ? 'Customer balances could not be loaded'
+                : 'Loading live customer balances…'}
+          </Text>
         </View>
         <View style={styles.arrow}>
           <ArrowUpRight size={22} color={colors.black} strokeWidth={1.5} />

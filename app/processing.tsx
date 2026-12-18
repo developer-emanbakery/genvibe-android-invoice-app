@@ -18,7 +18,6 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { buildSteps } from '@/features/invoicing/run';
 import { DRAFT_DISCARD_CONFIRMATION } from '@/features/invoicing/use-draft-leave-guard';
 import { useInvoicing } from '@/features/invoicing/store';
-import { CUSTOMERS, PRODUCTS } from '@/data/repository';
 import { getOdooConfig, OdooIntegrationError, OdooInvoicePostError, OdooSessionExpiredError } from '@/services/odoo/config';
 import { createAndPostCustomerInvoice, mapInvoiceLines, retryPostingCustomerInvoice } from '@/services/odoo/invoices';
 import { odooSessionManager } from '@/services/odoo/session-runtime';
@@ -66,9 +65,9 @@ export default function ProcessingScreen() {
     void (async () => {
       try {
         const config = getOdooConfig();
-        const customer = CUSTOMERS.find((item) => item.id === run.customerId);
+        const customer = state.customers.find((item) => item.id === run.customerId);
         if (!customer) throw new OdooIntegrationError('The selected customer could not be found.', 'validation');
-        const productIds = new Map(PRODUCTS.map((product) => [product.id, product.odooId]));
+        const productIds = new Map(state.products.map((product) => [product.id, product.odooId]));
         const lines = mapInvoiceLines(state.cart, productIds);
         setStep(run.odooMoveId ? 2 : 1);
 
@@ -77,7 +76,7 @@ export default function ProcessingScreen() {
           : await createAndPostCustomerInvoice(
               config,
               odooSessionManager,
-              customer.odooId ?? 0,
+              customer.odooId,
               lines,
               (moveId) => {
                 dispatch({ type: 'updateRun', patch: { odooMoveId: moveId } });
@@ -119,7 +118,7 @@ export default function ProcessingScreen() {
         router.replace('/result');
       }
     })();
-  }, [dispatch, router, run, state.cart]);
+  }, [dispatch, router, run, state.cart, state.customers, state.products]);
 
   useEffect(() => {
     if (!run) return;

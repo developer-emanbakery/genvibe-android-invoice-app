@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Plus, ShoppingBag } from 'lucide-react-native';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,6 @@ import { HeroSheet } from '@/components/ui/hero-sheet';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { IMAGES } from '@/constants/images';
 import { HIT, colors, fonts, radii, spacing, tabular, type } from '@/constants/theme';
-import { CUSTOMERS, PRODUCTS } from '@/data/repository';
 import { calcTotals } from '@/features/invoicing/calc';
 import { KeypadSheet } from '@/features/invoicing/keypad-sheet';
 import { useInvoicing } from '@/features/invoicing/store';
@@ -19,19 +18,29 @@ import { formatAmount, formatSar } from '@/lib/format';
 export default function ProductsScreen() {
   const router = useRouter();
   const { mode } = useLocalSearchParams<{ mode?: string }>();
-  const { state, dispatch } = useInvoicing();
+  const { state, dispatch, refreshProducts, refreshCustomers } = useInvoicing();
   const confirm = useConfirmDialog();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
   const readOnly = mode === 'list';
   useDraftLeaveGuard(!readOnly);
-  const customer = CUSTOMERS.find((c) => c.id === state.customerId);
-  const product = PRODUCTS.find((p) => p.id === activeId);
+  const customer = state.customers.find((c) => c.id === state.customerId);
+  const product = state.products.find((p) => p.id === activeId);
   const { subtotal } = calcTotals(state.cart);
   const canFinish = state.cart.length > 0 && Number.isFinite(subtotal) && subtotal > 0;
 
-  if (!readOnly && !customer) return <Redirect href="/customers" />;
+  if (state.authStatus === 'restoring') {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Products" withTabBar={false}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.lead}>Restoring your Odoo session…</Text>
+        </View>
+      </HeroSheet>
+    );
+  }
+  if (!state.signedIn) return <Redirect href="/login" />;
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -52,6 +61,30 @@ export default function ProductsScreen() {
       />
     </FooterBar>
   );
+
+  if (
+    !readOnly &&
+    !customer &&
+    (state.customersStatus === 'idle' || state.customersStatus === 'loading')
+  ) {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Loading customer" withTabBar={false}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.lead}>Loading the selected customer from Odoo…</Text>
+        </View>
+      </HeroSheet>
+    );
+  }
+  if (!readOnly && !customer && state.customersStatus === 'error') {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Customer unavailable" withTabBar={false}>
+        <Text style={styles.empty}>{state.customersError}</Text>
+        <Button label="Retry customer sync" variant="outline" onPress={() => void refreshCustomers()} />
+      </HeroSheet>
+    );
+  }
+  if (!readOnly && !customer) return <Redirect href="/customers" />;
 
   return (
     <HeroSheet
@@ -92,10 +125,28 @@ export default function ProductsScreen() {
         {readOnly ? 'The highest price a rep may charge per unit.' : 'Tap a product to enter quantity and price.'}
       </Text>
 
-      {PRODUCTS.length === 0 ? (
-        <Text style={styles.empty}>No products are available yet.</Text>
+      {state.productsStatus === 'idle' || (state.productsStatus === 'loading' && state.products.length === 0) ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.empty}>Loading products from Odoo…</Text>
+        </View>
       ) : (
-        PRODUCTS.map((p, i) => {
+        <>
+          {state.productsStatus === 'error' ? (
+            <View style={styles.errorState}>
+              <Text style={styles.errorText}>{state.productsError}</Text>
+              <Button
+                label="Retry product sync"
+                variant="outline"
+                onPress={() => void refreshProducts()}
+              />
+            </View>
+          ) : state.productsStatus === 'loading' ? (
+            <Text style={styles.statusText}>Refreshing Odoo products…</Text>
+          ) : null}
+          {state.productsStatus === 'ready' && state.products.length === 0 ? (
+            <Text style={styles.empty}>No saleable active products were found in Odoo.</Text>
+          ) : state.products.map((p, i) => {
           const count = state.cart.filter((l) => l.productId === p.id).length;
           const content = (
             <>
@@ -104,7 +155,10 @@ export default function ProductsScreen() {
               </View>
               <View style={styles.flex}>
                 <Text style={styles.name}>{p.name}</Text>
-                <Text style={[styles.caption, tabular]}>Max SAR {formatAmount(p.maxPrice)}</Text>
+                <Text style={[styles.caption, tabular]}>
+                  {p.defaultCode ? `${p.defaultCode} · ` : ''}Max SAR {formatAmount(p.maxPrice)}
+                  {p.uomName ? ` · ${p.uomName}` : ''}
+                </Text>
               </View>
               {readOnly ? null : count > 0 ? (
                 <View style={styles.added}>
@@ -136,7 +190,8 @@ export default function ProductsScreen() {
               {content}
             </PressableScale>
           );
-        })
+          })}
+        </>
       )}
 
       {!readOnly && state.cart.length > 0 ? (
@@ -162,6 +217,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   lead: { ...type.body, color: colors.muted, marginBottom: spacing.md },
   empty: { ...type.body, color: colors.muted, marginTop: spacing.xl },
+  loading: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
+  errorState: { gap: spacing.md, marginVertical: spacing.md },
+  errorText: { ...type.caption, color: colors.danger },
+  statusText: { ...type.caption, color: colors.slate, paddingVertical: spacing.sm },
   validation: { ...type.caption, color: colors.danger },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72, paddingVertical: spacing.sm },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

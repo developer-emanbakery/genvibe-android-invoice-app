@@ -23,6 +23,21 @@ server-issued HttpOnly session cookie, sent using credentialed requests, and
 validates that cookie again after reload. A cross-origin web deployment must
 allow credentialed requests from the app origin.
 
+## Live customer and product catalogs
+
+After session restore or login, the app loads the customer and product catalogs
+with the authenticated web session. `services/odoo/catalog.ts` uses
+`search_read` on `res.partner` with `customer_rank > 0` and on `product.product`
+with `sale_ok = true` and `active = true`. It requests only the catalog fields
+used by the app and maps Odoo record IDs directly to each item's `odooId`.
+Catalog failures remain visible with a retry action; an expired session clears
+local session state and returns the user to login.
+
+The customer detail screen shows live partner/contact and balance data.
+Invoice-level customer history, invoice history, and cash totals are not
+implemented yet and are shown as unavailable rather than filled with sample
+records. The app contains no runtime customer or product fixtures.
+
 ## Invoice flow and current data boundary
 
 Invoice calls use the authenticated Odoo web-session endpoints and the exact
@@ -34,12 +49,10 @@ A failed post can be retried against the saved Odoo move ID without creating a
 second invoice. If invoice creation times out or loses its response, the app
 does not retry automatically; verify in Odoo first to avoid duplicates.
 
-Customer, product, invoice-history, and cash screens currently read
-transitional fixtures through `data/repository.ts`. Those records are clearly
-identified as sample data and do not contain real Odoo IDs. Invoice submission
-is disabled until customer and product synchronization supplies valid IDs.
-Customer payment registration, printing, and PDF/report delivery are not
-implemented in this integration.
+Invoice submission uses the selected customer's and products' Odoo IDs from
+the live catalogs. Customer payment registration, invoice-history sync, cash
+totals, printing, and PDF/report delivery are not implemented in this
+integration.
 
 Direct client access to Odoo is intended for a controlled deployment with
 least-privilege Odoo users and appropriate server-side access controls. A

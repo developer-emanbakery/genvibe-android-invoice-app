@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { Button } from '@/components/ui/button';
 import { FooterBar } from '@/components/ui/footer-bar';
 import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, spacing, type } from '@/constants/theme';
-import { CUSTOMERS, PRODUCTS } from '@/data/repository';
 import { calcTotals } from '@/features/invoicing/calc';
 import { Receipt } from '@/features/invoicing/receipt';
 import { createSession } from '@/features/invoicing/run';
@@ -15,17 +14,56 @@ import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 
 export default function ReviewScreen() {
   const router = useRouter();
-  const { state, dispatch } = useInvoicing();
+  const { state, dispatch, refreshCustomers, refreshProducts } = useInvoicing();
   useDraftLeaveGuard();
   const [submitting, setSubmitting] = useState(false);
   const submissionStarted = useRef(false);
-  const customer = CUSTOMERS.find((c) => c.id === state.customerId);
+  const customer = state.customers.find((c) => c.id === state.customerId);
+  if (state.authStatus === 'restoring') {
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Review invoice" withTabBar={false}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.note}>Restoring your Odoo session…</Text>
+        </View>
+      </HeroSheet>
+    );
+  }
+  if (!state.signedIn) return <Redirect href="/login" />;
+  if (
+    (!customer && state.customersStatus !== 'ready') ||
+    (state.productsStatus !== 'ready' && state.products.length === 0)
+  ) {
+    const loading = state.customersStatus === 'idle' || state.customersStatus === 'loading' ||
+      state.productsStatus === 'idle' || state.productsStatus === 'loading';
+    const error = state.customersError ?? state.productsError;
+    return (
+      <HeroSheet image={IMAGES.hero} heroHeight={220} size="md" title="Review invoice" withTabBar={false}>
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.ink} />
+            <Text style={styles.note}>Loading Odoo customer and product data…</Text>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.invalid}>{error ?? 'Odoo catalog data is unavailable.'}</Text>
+            <View style={styles.actions}>
+              <Button label="Retry customers" variant="outline" onPress={() => void refreshCustomers()} />
+              <Button label="Retry products" variant="outline" onPress={() => void refreshProducts()} />
+            </View>
+          </>
+        )}
+      </HeroSheet>
+    );
+  }
   if (!customer || state.cart.length === 0) return <Redirect href="/customers" />;
 
   const totals = calcTotals(state.cart);
   const hasOdooMappings =
     Number.isSafeInteger(customer.odooId) &&
-    state.cart.every((line) => Number.isSafeInteger(PRODUCTS.find((product) => product.id === line.productId)?.odooId));
+    state.cart.every((line) =>
+      Number.isSafeInteger(state.products.find((product) => product.id === line.productId)?.odooId),
+    );
   const canCreate = Number.isFinite(totals.total) && totals.total > 0 && hasOdooMappings;
   const canRetryCreate = state.run?.outcome === 'create_error' && !state.run.operationUncertain;
   const isSubmitting = submitting && !canRetryCreate;
@@ -85,4 +123,6 @@ const styles = StyleSheet.create({
   invalid: { ...type.body, color: colors.danger },
   note: { ...type.caption, color: colors.slate, marginTop: spacing.md, marginBottom: spacing.xxl },
   spacer: { height: spacing.sm },
+  loading: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
+  actions: { gap: spacing.md, marginTop: spacing.xl },
 });
