@@ -6,13 +6,14 @@ import { HeroSheet } from '@/components/ui/hero-sheet';
 import { IMAGES } from '@/constants/images';
 import { colors, spacing, tabular, type } from '@/constants/theme';
 import { useInvoicing } from '@/features/invoicing/store';
+import { InvoiceListItem } from '@/features/invoicing/invoice-list-item';
 import { useDraftLeaveGuard } from '@/features/invoicing/use-draft-leave-guard';
 import { formatSar } from '@/lib/format';
 
 export default function CustomerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { state, dispatch, refreshCustomers } = useInvoicing();
+  const { state, dispatch, refreshCustomers, refreshInvoices } = useInvoicing();
   useDraftLeaveGuard();
   const customer = state.customers.find((c) => c.id === id);
   if (state.authStatus === 'restoring') {
@@ -46,6 +47,8 @@ export default function CustomerProfileScreen() {
   }
   if (!customer) return <Redirect href="/customers" />;
 
+  const customerInvoices = state.invoices.filter((invoice) => invoice.partnerId === customer.odooId);
+  const invoiceHistoryLoading = state.invoicesStatus === 'idle' || state.invoicesStatus === 'loading';
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -95,9 +98,31 @@ export default function CustomerProfileScreen() {
       </View>
 
       <Text style={styles.section} accessibilityRole="header">
-        Open invoices
+        Customer Invoice History
       </Text>
-      <Text style={styles.empty}>Invoice-level details will appear after account.move sync.</Text>
+      {invoiceHistoryLoading && state.invoices.length === 0 ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.ink} />
+          <Text style={styles.empty}>Loading invoice history from Odoo…</Text>
+        </View>
+      ) : null}
+      {invoiceHistoryLoading && state.invoices.length > 0 ? (
+        <Text style={styles.empty}>Refreshing invoice history…</Text>
+      ) : null}
+      {state.invoicesStatus === 'error' ? (
+        <View style={styles.historyError}>
+          <Text style={styles.historyErrorText}>{state.invoicesError}</Text>
+          <Button
+            label="Retry invoice sync"
+            variant="outline"
+            onPress={() => void refreshInvoices()}
+          />
+        </View>
+      ) : null}
+      {state.invoicesStatus === 'ready' && customerInvoices.length === 0 ? (
+        <Text style={styles.empty}>No invoices were found for this customer.</Text>
+      ) : null}
+      {customerInvoices.map((invoice) => <InvoiceListItem key={invoice.id} invoice={invoice} />)}
 
       <Text style={[styles.section, styles.sectionGap]} accessibilityRole="header">
         Payment history
@@ -116,6 +141,8 @@ const styles = StyleSheet.create({
   sectionGap: { marginTop: spacing.xxxl },
   empty: { ...type.body, color: colors.muted, paddingVertical: spacing.md },
   loading: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
+  historyError: { gap: spacing.md },
+  historyErrorText: { ...type.caption, color: colors.danger },
   details: { gap: spacing.sm, backgroundColor: colors.mist, borderRadius: spacing.lg, padding: spacing.lg },
   detail: { ...type.body, color: colors.muted },
 });

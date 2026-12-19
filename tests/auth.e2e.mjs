@@ -28,14 +28,20 @@ const counters = {
   customerReads: 0,
   productReads: 0,
   invoiceReads: 0,
+  invoiceDetailReads: 0,
+  invoiceLineReads: 0,
   expiredCatalogReads: 0,
   failedProductReads: 0,
+  failedInvoiceLineReads: 0,
+  expiredInvoiceLineReads: 0,
 };
 const mockRequests = [];
 const customerDomains = [];
 const customerFieldRequests = [];
 let expireNextCustomerRead = true;
 let failNextProductRead = false;
+let failNextInvoiceLineRead = false;
+let expireNextInvoiceLineRead = false;
 const mockPartners = [
   {
     id: 41,
@@ -82,12 +88,27 @@ const mockPartners = [
     credit: 0,
     total_invoiced: 100,
   },
+  {
+    id: 44,
+    user_id: [MOCK_UID, 'Eman Operator'],
+    active: true,
+    customer_rank: 0,
+    name: 'Invoice-free Customer',
+    phone: false,
+    mobile: false,
+    email: false,
+    vat: false,
+    street: false,
+    city: false,
+    credit: 0,
+    total_invoiced: 0,
+  },
 ];
 const mockInvoices = [
   {
     id: 501,
     name: 'INV/2025/00501',
-    partner_id: [41, 'Cleared Customer'],
+    partner_id: [41, 'Playwright Customer'],
     invoice_date: TODAY_LOCAL,
     invoice_date_due: '2025-04-09',
     amount_total: 250.5,
@@ -173,6 +194,56 @@ const mockInvoices = [
     edi_error_message: false,
     move_type: 'out_invoice',
     invoice_user_id: 99,
+  },
+];
+const mockInvoiceLines = [
+  {
+    id: 9001,
+    move_id: [501, 'INV/2025/00501'],
+    product_id: [93, 'Playwright Flour'],
+    name: 'Playwright Flour',
+    quantity: 2,
+    price_unit: 50,
+    tax_ids: [1],
+    price_subtotal: 100,
+    price_total: 115,
+    display_type: 'product',
+  },
+  {
+    id: 9002,
+    move_id: [501, 'INV/2025/00501'],
+    product_id: [94, 'Packaging'],
+    name: 'Packaging',
+    quantity: 1,
+    price_unit: 117.83,
+    tax_ids: [1],
+    price_subtotal: 117.83,
+    price_total: 135.5,
+    display_type: 'product',
+  },
+  {
+    id: 9003,
+    move_id: [501, 'INV/2025/00501'],
+    product_id: false,
+    name: 'VAT',
+    quantity: 0,
+    price_unit: 0,
+    tax_ids: [],
+    price_subtotal: 0,
+    price_total: 0,
+    display_type: 'tax',
+  },
+  {
+    id: 9004,
+    move_id: [502, 'INV/2025/00502'],
+    product_id: [93, 'Playwright Flour'],
+    name: 'Other invoice line',
+    quantity: 1,
+    price_unit: 10,
+    tax_ids: [],
+    price_subtotal: 10,
+    price_total: 10,
+    display_type: 'product',
   },
 ];
 const odooServer = createServer(async (request, response) => {
@@ -289,6 +360,60 @@ const odooServer = createServer(async (request, response) => {
         .filter((invoice) => invoice.move_type === moveType && invoice.invoice_user_id === userId)
         .map((invoice) =>
           Object.fromEntries(body.params.kwargs.fields.map((field) => [field, invoice[field]])),
+        );
+    }
+  } else if (request.url === '/web/dataset/call_kw/account.move/read') {
+    counters.invoiceDetailReads += 1;
+    if (!sessionValid) {
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else {
+      const moveId = body.params.args[0][0];
+      const invoice = mockInvoices.find((candidate) => candidate.id === moveId);
+      result = invoice
+        ? [Object.fromEntries(body.params.kwargs.fields.map((field) => [
+            field,
+            field === 'invoice_user_id'
+              ? [invoice.invoice_user_id, invoice.invoice_user_id === MOCK_UID ? 'Eman Operator' : 'Other Salesperson']
+              : invoice[field],
+          ]))]
+        : [];
+    }
+  } else if (request.url === '/web/dataset/call_kw/account.move.line/search_read') {
+    counters.invoiceLineReads += 1;
+    if (!sessionValid) {
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else if (expireNextInvoiceLineRead) {
+      expireNextInvoiceLineRead = false;
+      counters.expiredInvoiceLineReads += 1;
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else if (failNextInvoiceLineRead) {
+      failNextInvoiceLineRead = false;
+      counters.failedInvoiceLineReads += 1;
+      rpcError = {
+        code: 200,
+        message: 'Temporary invoice detail failure',
+        data: { name: 'odoo.exceptions.AccessError', message: 'Temporary invoice line failure.' },
+      };
+    } else {
+      const domain = body.params.args[0];
+      const moveId = domain.find(([field]) => field === 'move_id')?.[2];
+      const displayType = domain.find(([field]) => field === 'display_type')?.[2];
+      result = mockInvoiceLines
+        .filter((line) => line.move_id[0] === moveId && line.display_type === displayType)
+        .map((line) =>
+          Object.fromEntries(body.params.kwargs.fields.map((field) => [field, line[field]])),
         );
     }
   } else {
@@ -414,7 +539,7 @@ try {
   await page.getByLabel('Username').fill(VALID_LOGIN);
   await page.getByLabel('Password').fill(VALID_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByText('Quick actions').waitFor();
+  await page.getByRole('heading', { name: 'Quick actions' }).first().waitFor();
   await page.getByText('Eman Operator', { exact: true }).waitFor();
   await page.getByText('Playwright Customer', { exact: true }).waitFor();
   assert.equal(await page.getByText('Other Salesperson Customer', { exact: true }).count(), 0);
@@ -445,7 +570,7 @@ try {
   assert.ok(catalogRequests.some((entry) => entry.includes('product.product/search_read')));
 
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
-  await page.getByText('Quick actions').waitFor();
+  await page.getByRole('heading', { name: 'Quick actions' }).first().waitFor();
   assert.ok(counters.validInfo > 0, 'the authenticated web cookie should be validated after reload');
   await page.getByText('Invoices today', { exact: true }).waitFor();
   const invoiceCountToday = await page
@@ -473,6 +598,45 @@ try {
   }
   assert.ok(counters.invoiceReads > invoiceReadsBeforeRefresh, 'manual refresh should fetch invoices again');
 
+  failNextInvoiceLineRead = true;
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).click();
+  await page.getByText('Temporary invoice line failure').waitFor();
+  assert.equal(counters.failedInvoiceLineReads, 1);
+  await page.getByRole('button', { name: 'Retry invoice load' }).click();
+  await page.getByText('Playwright Flour', { exact: true }).waitFor();
+  await page.getByText('Posted', { exact: true }).last().waitFor();
+  await page.getByText('ZATCA Cleared', { exact: true }).last().waitFor();
+  await page.getByText('SAR 217.83', { exact: true }).waitFor();
+  await page.getByText('SAR 32.67', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /edit/i }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /delete/i }).count(), 0);
+  assert.ok(counters.invoiceDetailReads >= 2, 'invoice detail should retry the header read');
+  assert.ok(counters.invoiceLineReads >= 2, 'invoice detail should retry the line read');
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('tab', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Customers' }).click();
+  await page.getByRole('button', { name: /Playwright Customer/ }).click();
+  await page.getByText('Customer Invoice History', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).waitFor();
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).click();
+  await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  expireNextInvoiceLineRead = true;
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).click();
+  await page.getByText('Sign in with your Odoo account').waitFor();
+  assert.equal(counters.expiredInvoiceLineReads, 1, 'expired detail sessions should redirect to login');
+  await page.getByLabel('Username').fill(VALID_LOGIN);
+  await page.getByLabel('Password').fill(VALID_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Quick actions' }).first().waitFor();
+  await page.getByRole('button', { name: 'Customers' }).click();
+  await page.getByRole('button', { name: /Invoice-free Customer/ }).click();
+  await page.getByText('No invoices were found for this customer.').waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+
   await page.getByRole('tab', { name: 'Profile' }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   await page.getByText('Log out?', { exact: true }).waitFor();
@@ -495,7 +659,7 @@ try {
   await session.context.close();
 
   assert.deepEqual(browserErrors, [], `browser runtime errors:\n${browserErrors.join('\n')}`);
-  console.log('PASS: missing config, expired-session redirect, live customer/product/invoice loading, product retry, invoice status refresh, keypad-to-review flow, session restore/logout, invalid login; no browser errors.');
+  console.log('PASS: invoice list and KPI sync, detail and customer history navigation, invoice detail retry and Print affordance, session/auth flows; no browser errors.');
 } catch (error) {
   const body = await debugPage?.locator('body').innerText().catch(() => '');
   console.error(

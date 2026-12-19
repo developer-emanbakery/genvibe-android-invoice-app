@@ -22,6 +22,25 @@ export interface InvoiceSummary {
   ediErrorMessage: string | null;
 }
 
+export interface InvoiceLineDetail {
+  id: number;
+  moveId: number;
+  productId: number | null;
+  productName: string | null;
+  description: string;
+  quantity: number;
+  priceUnit: number;
+  taxIds: number[];
+  priceSubtotal: number;
+  priceTotal: number;
+}
+
+export interface InvoiceDetail extends InvoiceSummary {
+  moveType: 'out_invoice';
+  invoiceUserId: number;
+  lines: InvoiceLineDetail[];
+}
+
 export interface Customer {
   id: string;
   odooId: number;

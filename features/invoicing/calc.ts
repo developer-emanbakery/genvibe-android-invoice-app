@@ -1,4 +1,4 @@
-import type { Allocation, CartLine, Customer, OpenInvoice } from './types';
+import type { Allocation, CartLine, Customer, InvoiceDetail, OpenInvoice } from './types';
 
 export const VAT_RATE = 0.15;
 
@@ -47,6 +47,25 @@ export function calcTotals(lines: readonly CartLine[]): Totals {
   const subtotal = roundCurrency(lines.reduce((sum, line) => sum + roundCurrency(line.quantity * line.price), 0));
   const vat = roundCurrency(subtotal * VAT_RATE);
   return { subtotal, vat, total: roundCurrency(subtotal + vat) };
+}
+
+export interface InvoiceDetailTotals {
+  subtotal: number;
+  vat: number;
+  total: number;
+  balanceDue: number;
+}
+
+export function calcInvoiceDetailTotals(
+  invoice: Pick<InvoiceDetail, 'lines' | 'amountTotal' | 'amountResidual'>,
+): InvoiceDetailTotals {
+  const subtotal = roundCurrency(invoice.lines.reduce((sum, line) => sum + line.priceSubtotal, 0));
+  return {
+    subtotal,
+    vat: roundCurrency(invoice.amountTotal - subtotal),
+    total: invoice.amountTotal,
+    balanceDue: invoice.amountResidual,
+  };
 }
 
 export interface AllocationResult {

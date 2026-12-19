@@ -1,5 +1,13 @@
-import type { CartLine, InvoiceEdiStatus, InvoiceState, InvoiceSummary } from '../../features/invoicing/types';
+import type {
+  CartLine,
+  InvoiceDetail,
+  InvoiceEdiStatus,
+  InvoiceLineDetail,
+  InvoiceState,
+  InvoiceSummary,
+} from '../../features/invoicing/types';
 import {
+  getOdooConfig,
   OdooIntegrationError,
   OdooInvoicePostError,
   type OdooConfig,
@@ -174,6 +182,32 @@ const INVOICE_SEARCH_FIELDS = [
 ];
 const INVOICE_SEARCH_ORDER = 'invoice_date desc, id desc';
 const INVOICE_SEARCH_LIMIT = 50;
+const INVOICE_DETAIL_FIELDS = [
+  'id',
+  'name',
+  'move_type',
+  'invoice_user_id',
+  'partner_id',
+  'invoice_date',
+  'invoice_date_due',
+  'amount_total',
+  'amount_residual',
+  'state',
+  'payment_state',
+  'edi_state',
+  'edi_error_message',
+];
+const INVOICE_LINE_FIELDS = [
+  'id',
+  'move_id',
+  'product_id',
+  'name',
+  'quantity',
+  'price_unit',
+  'tax_ids',
+  'price_subtotal',
+  'price_total',
+];
 
 export async function fetchInvoices(client: OdooJsonRpcClient): Promise<InvoiceSummary[]> {
   const domain = [
@@ -189,6 +223,51 @@ export async function fetchInvoices(client: OdooJsonRpcClient): Promise<InvoiceS
     throw new OdooIntegrationError('Odoo returned an invalid invoice list.', 'rpc');
   }
   return records.map(mapInvoiceSummary);
+}
+
+export async function fetchInvoiceDetail(
+  moveId: number,
+  client?: OdooJsonRpcClient,
+): Promise<InvoiceDetail> {
+  if (!Number.isSafeInteger(moveId) || moveId <= 0) {
+    throw new OdooIntegrationError('The Odoo invoice ID is invalid.', 'validation');
+  }
+  let rpcClient = client;
+  if (!rpcClient) {
+    const { odooSessionManager } = await import('./session-runtime.ts');
+    rpcClient = new OdooJsonRpcClient(getOdooConfig(), odooSessionManager);
+  }
+  const sessionUid = rpcClient.getSessionUid();
+  const records = await rpcClient.execute<unknown[]>('account.move', 'read', [[moveId]], {
+    fields: INVOICE_DETAIL_FIELDS,
+  });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new OdooIntegrationError('Invoice not found or you do not have access to it.', 'rpc');
+  }
+
+  const record = invoiceRecord(records[0]);
+  const summary = mapInvoiceSummary(record);
+  const invoiceUserId = invoiceMany2oneId(record.invoice_user_id, 'invoice salesperson');
+  if (record.move_type !== 'out_invoice' || invoiceUserId !== sessionUid) {
+    throw new OdooIntegrationError('Invoice not found or you do not have access to it.', 'rpc');
+  }
+
+  const lineRecords = await rpcClient.execute<unknown[]>('account.move.line', 'search_read', [[
+    ['move_id', '=', moveId],
+    ['display_type', '=', 'product'],
+  ]], {
+    fields: INVOICE_LINE_FIELDS,
+  });
+  if (!Array.isArray(lineRecords)) {
+    throw new OdooIntegrationError('Odoo returned an invalid invoice line list.', 'rpc');
+  }
+
+  return {
+    ...summary,
+    moveType: 'out_invoice',
+    invoiceUserId,
+    lines: lineRecords.map((line) => mapInvoiceLineDetail(line, moveId)),
+  };
 }
 
 function mapInvoiceSummary(value: unknown): InvoiceSummary {
@@ -211,6 +290,30 @@ function mapInvoiceSummary(value: unknown): InvoiceSummary {
     ediState,
     ediStatus: invoiceEdiStatus(ediState, ediErrorMessage),
     ediErrorMessage,
+  };
+}
+
+function mapInvoiceLineDetail(value: unknown, expectedMoveId: number): InvoiceLineDetail {
+  const record = invoiceRecord(value);
+  const [moveId] = invoiceMany2one(record.move_id, 'invoice line move') ?? [null, null];
+  if (moveId !== expectedMoveId) {
+    throw new OdooIntegrationError('Odoo returned an invoice line for a different invoice.', 'rpc');
+  }
+  const product = invoiceMany2one(record.product_id, 'invoice line product');
+  const productName = product?.[1] ?? null;
+  const description = invoiceOptionalString(record.name, 'invoice line description');
+
+  return {
+    id: invoiceId(record.id),
+    moveId,
+    productId: product?.[0] ?? null,
+    productName,
+    description: description ?? productName ?? 'Invoice line',
+    quantity: invoiceNumber(record.quantity, 'invoice line quantity'),
+    priceUnit: invoiceNumber(record.price_unit, 'invoice line unit price'),
+    taxIds: invoiceIds(record.tax_ids, 'invoice line taxes'),
+    priceSubtotal: invoiceNumber(record.price_subtotal, 'invoice line subtotal'),
+    priceTotal: invoiceNumber(record.price_total, 'invoice line total'),
   };
 }
 
@@ -241,6 +344,35 @@ function invoicePartner(value: unknown): [number, string] {
     throw new OdooIntegrationError('Odoo returned an invalid invoice customer.', 'rpc');
   }
   return [value[0], value[1]];
+}
+
+function invoiceMany2one(value: unknown, subject: string): [number, string] | null {
+  if (value === false || value === null || value === undefined) return null;
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    typeof value[0] !== 'number' ||
+    !Number.isSafeInteger(value[0]) ||
+    value[0] <= 0 ||
+    typeof value[1] !== 'string'
+  ) {
+    throw new OdooIntegrationError(`Odoo returned an invalid ${subject}.`, 'rpc');
+  }
+  return [value[0], value[1]];
+}
+
+function invoiceMany2oneId(value: unknown, subject: string): number | null {
+  return invoiceMany2one(value, subject)?.[0] ?? null;
+}
+
+function invoiceIds(value: unknown, subject: string): number[] {
+  if (
+    !Array.isArray(value) ||
+    !value.every((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
+  ) {
+    throw new OdooIntegrationError(`Odoo returned invalid ${subject}.`, 'rpc');
+  }
+  return value;
 }
 
 function invoiceDate(value: unknown, subject: string): string | null {
