@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Print from 'expo-print';
@@ -12,17 +12,20 @@ import { InvoiceStatusBadges } from '@/features/invoicing/invoice-list-item';
 import { useInvoicing } from '@/features/invoicing/store';
 import type { InvoiceDetail } from '@/features/invoicing/types';
 import { OdooSessionExpiredError } from '@/services/odoo/config';
-import { fetchInvoiceDetail } from '@/services/odoo/invoices';
+import { fetchInvoiceDetail, postDraftInvoice } from '@/services/odoo/invoices';
 import { formatAmount, formatSar } from '@/lib/format';
 
 export default function InvoiceDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const router = useRouter();
-  const { state, dispatch } = useInvoicing();
+  const { state, dispatch, refreshInvoices } = useInvoicing();
   const moveId = typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : Number.NaN;
   const validMoveId = Number.isSafeInteger(moveId) && moveId > 0;
   const [retryCount, setRetryCount] = useState(0);
   const [printing, setPrinting] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState<string | null>(null);
+  const postingRef = useRef(false);
   const [loadResult, setLoadResult] = useState<{
     moveId: number;
     attempt: number;
@@ -102,12 +105,39 @@ export default function InvoiceDetailScreen() {
     }
   };
 
+  const handlePostInvoice = async () => {
+    if (!invoice || invoice.state !== 'draft' || postingRef.current) return;
+    postingRef.current = true;
+    setPosting(true);
+    setPostError(null);
+    try {
+      const postedInvoice = await postDraftInvoice(moveId);
+      setLoadResult({
+        moveId,
+        attempt: retryCount,
+        invoice: postedInvoice,
+        error: null,
+      });
+      void refreshInvoices();
+    } catch (cause) {
+      if (cause instanceof OdooSessionExpiredError) {
+        dispatch({ type: 'signOut' });
+        router.replace('/login');
+        return;
+      }
+      setPostError(cause instanceof Error ? cause.message : 'Could not post this invoice to Odoo.');
+    } finally {
+      postingRef.current = false;
+      setPosting(false);
+    }
+  };
+
   return (
     <HeroSheet
       image={IMAGES.hero}
       heroHeight={250}
       size="md"
-      eyebrow="Read-only invoice"
+      eyebrow={invoice?.state === 'draft' ? 'Draft invoice' : 'Read-only invoice'}
       title={invoice?.name ?? 'Invoice detail'}
       withTabBar={false}
       onBack={back}
@@ -179,7 +209,23 @@ export default function InvoiceDetailScreen() {
             <DetailRow label="Balance due" value={formatSar(totals.balanceDue)} numeric prominent />
           </View>
 
+          {invoice.state === 'draft' && postError ? (
+            <View style={styles.postError}>
+              <Text style={styles.errorText} accessibilityRole="alert">
+                Invoice is still in Draft. {postError}
+              </Text>
+            </View>
+          ) : null}
+
           <View style={styles.printAction}>
+            {invoice.state === 'draft' ? (
+              <Button
+                label={posting ? 'Posting invoice…' : 'Post Invoice'}
+                loading={posting}
+                disabled={posting}
+                onPress={() => void handlePostInvoice()}
+              />
+            ) : null}
             <Button label={printing ? 'Preparing print…' : 'Print'} Icon={Printer} disabled={printing} onPress={() => void handlePrint()} />
             <Text style={styles.printNote}>
               No Eman thermal printer is paired. Print opens your device’s system print options.
@@ -305,6 +351,12 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   errorText: { ...type.caption, color: colors.danger },
+  postError: {
+    borderRadius: radii.field,
+    backgroundColor: colors.dangerSoft,
+    padding: spacing.lg,
+    marginTop: spacing.lg,
+  },
   refreshing: { ...type.caption, color: colors.slate, marginBottom: spacing.md },
   statusRow: { marginBottom: spacing.md },
   details: { gap: spacing.sm, backgroundColor: colors.mist, borderRadius: radii.field, padding: spacing.lg },

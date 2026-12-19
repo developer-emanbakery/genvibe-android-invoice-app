@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { OdooIntegrationError, OdooSessionExpiredError } from '../services/odoo/config.ts';
 import { calcInvoiceDetailTotals } from '../features/invoicing/calc.ts';
-import { fetchInvoiceDetail, fetchInvoices } from '../services/odoo/invoices.ts';
+import { fetchInvoiceDetail, fetchInvoices, postDraftInvoice } from '../services/odoo/invoices.ts';
 import { OdooJsonRpcClient } from '../services/odoo/json-rpc.ts';
 import { OdooSessionManager } from '../services/odoo/session-manager.ts';
 
@@ -455,4 +455,113 @@ test('invoice detail line errors surface and expired sessions are cleared', asyn
   );
   assert.equal(manager.getSession(), null);
   assert.equal(storage.clearCount, 1);
+});
+
+test('draft invoice posting uses action_post and returns the updated posted detail', async () => {
+  const header = {
+    id: 501,
+    name: 'Draft/2025/00501',
+    move_type: 'out_invoice',
+    invoice_user_id: [17, 'Eman Operator'],
+    partner_id: [41, 'Bakery Customer'],
+    invoice_date: '2025-03-10',
+    invoice_date_due: false,
+    amount_total: 20,
+    amount_residual: 20,
+    state: 'draft',
+    payment_state: false,
+    edi_state: false,
+    edi_error_message: false,
+  };
+  const { client, requests } = await authenticatedClient(({ body }) => {
+    if (body.params.method === 'read' && body.params.model === 'account.move') {
+      if (body.params.kwargs.fields.length === 3) {
+        return rpcResponse(body, [{
+          id: header.id,
+          state: header.state,
+          invoice_user_id: header.invoice_user_id,
+        }]);
+      }
+      return rpcResponse(body, [header]);
+    }
+    if (body.params.method === 'action_post') {
+      header.state = 'posted';
+      header.name = 'INV/2025/00501';
+      return rpcResponse(body, true);
+    }
+    if (body.params.model === 'account.move.line') return rpcResponse(body, []);
+    throw new Error(`Unexpected RPC method: ${body.params.method}`);
+  });
+
+  const invoice = await postDraftInvoice(501, client);
+  assert.equal(invoice.state, 'posted');
+  assert.equal(invoice.name, 'INV/2025/00501');
+  const moveRequests = requests.filter((request) => request.body.params.model === 'account.move');
+  assert.deepEqual(moveRequests[0].body.params.kwargs, {
+    fields: ['id', 'state', 'invoice_user_id'],
+  });
+  assert.equal(moveRequests[1].body.params.method, 'action_post');
+  assert.deepEqual(moveRequests[1].body.params.args, [[501]]);
+  assert.deepEqual(requests.slice(1).map((request) => request.body.params.method), [
+    'read',
+    'action_post',
+    'read',
+    'search_read',
+  ]);
+});
+
+test('draft invoice posting rejects non-draft or differently owned invoices before action_post', async () => {
+  for (const invoice of [
+    { state: 'posted', invoice_user_id: [17, 'Eman Operator'] },
+    { state: 'draft', invoice_user_id: [99, 'Other Salesperson'] },
+  ]) {
+    const { client, requests } = await authenticatedClient(({ body }) =>
+      rpcResponse(body, [{
+        id: 501,
+        state: invoice.state,
+        invoice_user_id: invoice.invoice_user_id,
+      }]),
+    );
+
+    await assert.rejects(postDraftInvoice(501, client), (error) =>
+      error instanceof OdooIntegrationError &&
+      error.kind === 'validation' &&
+      error.message === (invoice.state !== 'draft'
+        ? 'Only draft invoices can be posted.'
+        : 'You can only post invoices assigned to your Odoo account.'),
+    );
+    assert.equal(
+      requests.some((request) => request.body.params.method === 'action_post'),
+      false,
+    );
+  }
+});
+
+test('draft invoice posting surfaces the Odoo validation message', async () => {
+  const { client, requests } = await authenticatedClient(({ body }) => {
+    if (body.params.method === 'read') {
+      return rpcResponse(body, [{
+        id: 501,
+        state: 'draft',
+        invoice_user_id: [17, 'Eman Operator'],
+      }]);
+    }
+    return rpcResponse(body, null, {
+      error: {
+        code: 200,
+        message: 'Validation Error',
+        data: {
+          name: 'odoo.exceptions.ValidationError',
+          message: 'Customer address is missing a building number and ZIP code.',
+        },
+      },
+    });
+  });
+
+  await assert.rejects(postDraftInvoice(501, client), (error) =>
+    error instanceof OdooIntegrationError &&
+    error.kind === 'rpc' &&
+    error.message === 'Customer address is missing a building number and ZIP code.',
+  );
+  assert.equal(requests.filter((request) => request.body.params.method === 'action_post').length, 1);
 });

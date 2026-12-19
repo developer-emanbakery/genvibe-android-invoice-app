@@ -30,6 +30,7 @@ const counters = {
   invoiceReads: 0,
   invoiceDetailReads: 0,
   invoiceLineReads: 0,
+  invoicePosts: 0,
   expiredCatalogReads: 0,
   failedProductReads: 0,
   failedInvoiceLineReads: 0,
@@ -42,6 +43,7 @@ let expireNextCustomerRead = true;
 let failNextProductRead = false;
 let failNextInvoiceLineRead = false;
 let expireNextInvoiceLineRead = false;
+let failNextInvoicePost = false;
 const mockPartners = [
   {
     id: 41,
@@ -152,12 +154,27 @@ const mockInvoices = [
   },
   {
     id: 504,
-    name: 'INV/2025/00504',
+    name: 'DRAFT/2025/00504',
     partner_id: [41, 'Playwright Customer'],
-    invoice_date: '2025-03-07',
+    invoice_date: TODAY_LOCAL,
     invoice_date_due: false,
     amount_total: 20,
     amount_residual: 20,
+    state: 'draft',
+    payment_state: false,
+    edi_state: false,
+    edi_error_message: false,
+    move_type: 'out_invoice',
+    invoice_user_id: MOCK_UID,
+  },
+  {
+    id: 507,
+    name: 'DRAFT/2025/00507',
+    partner_id: [41, 'Playwright Customer'],
+    invoice_date: TODAY_LOCAL,
+    invoice_date_due: false,
+    amount_total: 30,
+    amount_residual: 30,
     state: 'draft',
     payment_state: false,
     edi_state: false,
@@ -361,6 +378,39 @@ const odooServer = createServer(async (request, response) => {
         .map((invoice) =>
           Object.fromEntries(body.params.kwargs.fields.map((field) => [field, invoice[field]])),
         );
+    }
+  } else if (request.url === '/web/dataset/call_kw/account.move/action_post') {
+    counters.invoicePosts += 1;
+    if (!sessionValid) {
+      rpcError = {
+        code: 100,
+        message: 'Session expired',
+        data: { name: 'odoo.http.SessionExpiredException', message: 'Session expired' },
+      };
+    } else if (failNextInvoicePost) {
+      failNextInvoicePost = false;
+      rpcError = {
+        code: 200,
+        message: 'Validation Error',
+        data: {
+          name: 'odoo.exceptions.ValidationError',
+          message: 'Customer address is missing a building number and ZIP code.',
+        },
+      };
+    } else {
+      const moveId = body.params.args[0][0];
+      const invoice = mockInvoices.find((candidate) => candidate.id === moveId);
+      if (!invoice || invoice.state !== 'draft') {
+        rpcError = {
+          code: 200,
+          message: 'Invalid invoice state',
+          data: { name: 'odoo.exceptions.UserError', message: 'Only draft invoices can be posted.' },
+        };
+      } else {
+        invoice.state = 'posted';
+        invoice.name = `INV/2025/00${moveId}`;
+        result = true;
+      }
     }
   } else if (request.url === '/web/dataset/call_kw/account.move/read') {
     counters.invoiceDetailReads += 1;
@@ -585,9 +635,9 @@ try {
   await page.getByText('INV/2025/00501', { exact: true }).waitFor();
   await page.getByText('ZATCA Cleared', { exact: true }).waitFor();
   await page.getByText('ZATCA Error', { exact: true }).waitFor();
-  assert.equal(await page.getByText('ZATCA Pending', { exact: true }).count(), 3);
+  assert.equal(await page.getByText('ZATCA Pending', { exact: true }).count(), 4);
   assert.equal(await page.getByText('Posted', { exact: true }).count(), 3);
-  assert.equal(await page.getByText('Draft', { exact: true }).count(), 1);
+  assert.equal(await page.getByText('Draft', { exact: true }).count(), 2);
   assert.equal(await page.getByText('Cancelled', { exact: true }).count(), 1);
   assert.equal(await page.getByText('INV/2025/00506', { exact: true }).count(), 0, 'other salesperson invoices must be excluded');
   const invoiceReadsBeforeRefresh = counters.invoiceReads;
@@ -611,15 +661,54 @@ try {
   await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: /edit/i }).count(), 0);
   assert.equal(await page.getByRole('button', { name: /delete/i }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Post Invoice' }).count(), 0);
   assert.ok(counters.invoiceDetailReads >= 2, 'invoice detail should retry the header read');
   assert.ok(counters.invoiceLineReads >= 2, 'invoice detail should retry the line read');
   await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00505' }).click();
+  await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Post Invoice' }).count(), 0);
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  failNextInvoicePost = true;
+  await page.getByRole('link', { name: 'Open invoice DRAFT/2025/00504' }).click();
+  await page.getByRole('button', { name: 'Post Invoice' }).click();
+  await page.getByText('Invoice is still in Draft. Customer address is missing a building number and ZIP code.').waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Post Invoice' }).isVisible(), 'the invoice remains retryable after a validation failure');
+  await page.getByRole('button', { name: 'Post Invoice' }).click();
+  await page.getByText('INV/2025/00504', { exact: true }).waitFor();
+  await page.getByText('Posted', { exact: true }).last().waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Post Invoice' }).count(), 0);
+  await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForFunction(() => {
+    const posted = [...document.querySelectorAll('[dir="auto"]')].filter((node) => node.textContent === 'Posted');
+    return posted.length === 4;
+  });
 
   await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Customers' }).click();
   await page.getByRole('button', { name: /Playwright Customer/ }).click();
   await page.getByText('Customer Invoice History', { exact: true }).waitFor();
   await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).waitFor();
+  await page.getByRole('link', { name: 'Open invoice DRAFT/2025/00507' }).click();
+  await page.getByRole('button', { name: 'Post Invoice' }).click();
+  await page.getByText('INV/2025/00507', { exact: true }).waitFor();
+  await page.getByText('Posted', { exact: true }).last().waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Post Invoice' }).count(), 0);
+  await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Open invoice INV/2025/00507' }).waitFor();
+  assert.equal(counters.invoicePosts, 3, 'failed post and both invoice entry points should post only the existing records');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  const updatedInvoiceCount = await page
+    .getByText('Invoices today', { exact: true })
+    .evaluate((label) => label.parentElement?.querySelector('[dir="auto"]')?.textContent);
+  assert.equal(updatedInvoiceCount, '3', 'posting should refresh the Home invoice KPI');
+  await page.getByRole('button', { name: 'Customers' }).click();
+  await page.getByRole('button', { name: /Playwright Customer/ }).click();
   await page.getByRole('link', { name: 'Open invoice INV/2025/00501' }).click();
   await page.getByRole('button', { name: 'Print', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Back' }).click();
@@ -659,7 +748,7 @@ try {
   await session.context.close();
 
   assert.deepEqual(browserErrors, [], `browser runtime errors:\n${browserErrors.join('\n')}`);
-  console.log('PASS: invoice list and KPI sync, detail and customer history navigation, invoice detail retry and Print affordance, session/auth flows; no browser errors.');
+  console.log('PASS: invoice list and KPI sync, draft posting and retry from invoice list and customer history, detail and Print affordance, session/auth flows; no browser errors.');
 } catch (error) {
   const body = await debugPage?.locator('body').innerText().catch(() => '');
   console.error(

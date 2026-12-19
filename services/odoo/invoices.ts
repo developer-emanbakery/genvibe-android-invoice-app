@@ -117,6 +117,44 @@ export async function retryPostingCustomerInvoice(
   return postAndReadInvoice(new OdooJsonRpcClient(config, sessions), moveId);
 }
 
+export async function postDraftInvoice(
+  moveId: number,
+  client?: OdooJsonRpcClient,
+): Promise<InvoiceDetail> {
+  if (!Number.isSafeInteger(moveId) || moveId <= 0) {
+    throw new OdooIntegrationError('The Odoo invoice ID is invalid.', 'validation');
+  }
+  let rpcClient = client;
+  if (!rpcClient) {
+    const { odooSessionManager } = await import('./session-runtime.ts');
+    rpcClient = new OdooJsonRpcClient(getOdooConfig(), odooSessionManager);
+  }
+  const sessionUid = rpcClient.getSessionUid();
+  const records = await rpcClient.execute<unknown[]>('account.move', 'read', [[moveId]], {
+    fields: ['id', 'state', 'invoice_user_id'],
+  });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new OdooIntegrationError('Invoice not found or you do not have access to it.', 'rpc');
+  }
+  const record = invoiceRecord(records[0]);
+  if (invoiceId(record.id) !== moveId) {
+    throw new OdooIntegrationError('Odoo returned a different invoice than requested.', 'rpc');
+  }
+  if (invoiceMany2oneId(record.invoice_user_id, 'invoice salesperson') !== sessionUid) {
+    throw new OdooIntegrationError('You can only post invoices assigned to your Odoo account.', 'validation');
+  }
+  if (record.state !== 'draft') {
+    throw new OdooIntegrationError('Only draft invoices can be posted.', 'validation');
+  }
+
+  await rpcClient.execute<boolean>('account.move', 'action_post', [[moveId]]);
+  const invoice = await fetchInvoiceDetail(moveId, rpcClient);
+  if (invoice.state !== 'posted') {
+    throw new OdooIntegrationError('Odoo did not confirm that the invoice was posted.', 'rpc', true);
+  }
+  return invoice;
+}
+
 export function mapInvoiceLines(
   lines: readonly CartLine[],
   productIds: ReadonlyMap<string, number | undefined>,

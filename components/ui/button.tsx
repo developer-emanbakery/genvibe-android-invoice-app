@@ -1,4 +1,4 @@
-import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { colors, fonts, radii, spacing } from '@/constants/theme';
 import { PressableScale } from './pressable-scale';
@@ -11,6 +11,7 @@ interface Props {
   variant?: Variant;
   Icon?: LucideIcon;
   disabled?: boolean;
+  loading?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -23,7 +24,7 @@ const palette: Record<Variant, { bg: string; fg: string; border: string }> = {
 };
 
 /** Full-width pill button, 56pt tall. */
-export function Button({ label, onPress, variant = 'primary', Icon, disabled, style }: Props) {
+export function Button({ label, onPress, variant = 'primary', Icon, disabled, loading = false, style }: Props) {
   const p = palette[variant];
   return (
     <PressableScale
@@ -35,7 +36,7 @@ export function Button({ label, onPress, variant = 'primary', Icon, disabled, st
       accessibilityState={{ disabled: Boolean(disabled) }}
       style={[styles.base, { backgroundColor: p.bg, borderColor: p.border }, style]}
     >
-      {Icon ? <Icon size={20} color={p.fg} strokeWidth={1.5} /> : null}
+      {loading ? <ActivityIndicator size="small" color={p.fg} /> : Icon ? <Icon size={20} color={p.fg} strokeWidth={1.5} /> : null}
       <Text style={[styles.label, { color: p.fg }]}>{label}</Text>
     </PressableScale>
   );
